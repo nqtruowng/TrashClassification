@@ -313,7 +313,7 @@ function App() {
 
   if (authLoading) return <div className="auth-loading" role="status">Đang kiểm tra phiên đăng nhập…</div>;
   if (!authUser) return <AuthPage onAuthenticated={setAuthUser} />;
-  if (adminPortal) return <AdminPortal onExit={() => setAdminPortal(false)} />;
+  if (adminPortal && authUser.role === "admin") return <AdminPortal onExit={() => setAdminPortal(false)} />;
 
   return <div className="app-shell">
     <Sidebar page={page} onNavigate={navigate} />

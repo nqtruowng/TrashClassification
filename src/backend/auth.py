@@ -23,6 +23,11 @@ JWT_ISSUER = "greenlens"
 JWT_ACCESS_TOKEN_MINUTES = int(os.environ.get("JWT_ACCESS_TOKEN_MINUTES", "720"))
 AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "false").lower() == "true"
 AUTH_COOKIE_NAME = "greenlens_access"
+ADMIN_EMAILS = {
+    email.strip().lower()
+    for email in os.environ.get("ADMIN_EMAILS", "").split(",")
+    if email.strip()
+}
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -39,6 +44,7 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), default="user", server_default="user", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -96,8 +102,16 @@ def get_current_user(
     return user
 
 
+def role_for(email: str) -> str:
+    return "admin" if email.strip().lower() in ADMIN_EMAILS else "user"
+
+
 def register_user(session: Session, credentials: Credentials) -> User:
-    user = User(email=str(credentials.email), password_hash=password_hash.hash(credentials.password))
+    user = User(
+        email=str(credentials.email),
+        password_hash=password_hash.hash(credentials.password),
+        role=role_for(str(credentials.email)),
+    )
     session.add(user)
     try:
         session.commit()
@@ -116,4 +130,4 @@ def authenticate_user(session: Session, credentials: Credentials) -> User:
 
 
 def public_user(user: User) -> dict[str, str]:
-    return {"id": user.id, "email": user.email}
+    return {"id": user.id, "email": user.email, "role": user.role}

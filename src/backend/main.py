@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.backend.auth import (
@@ -56,6 +57,8 @@ async def lifespan(app: FastAPI):
     if JWT_ACCESS_TOKEN_MINUTES < 1:
         raise RuntimeError("JWT_ACCESS_TOKEN_MINUTES phải lớn hơn 0.")
     await run_in_threadpool(Base.metadata.create_all, engine)
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
     if not MODEL_PATH.is_file():
         raise FileNotFoundError(f"Không tìm thấy model: {MODEL_PATH}")
     print(f"Đang tải model: {MODEL_PATH}")
@@ -108,8 +111,7 @@ def logout(response: Response):
     return {"message": "Đã đăng xuất."}
 
 
-@app.post("/predict")
-async def predict(request: Request, _user: User = Depends(get_current_user)):
+async def predict_image(request: Request, _user: User = Depends(get_current_user), *, track: bool = False):
     content_length = request.headers.get("content-length")
     if content_length:
         try:
@@ -137,7 +139,11 @@ async def predict(request: Request, _user: User = Depends(get_current_user)):
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         return JSONResponse(status_code=400, content={"error": "Không đọc được ảnh. Hãy thử ảnh JPG hoặc PNG."})
 
-    result = await run_in_threadpool(request.app.state.model.predict, image, imgsz=640, conf=0.25, verbose=False)
+    infer = request.app.state.model.track if track else request.app.state.model.predict
+    options = {"imgsz": 1080, "conf": 0.2, "max_det": 1000, "verbose": False}
+    if track:
+        options.update(persist=True, tracker="bytetrack.yaml")
+    result = await run_in_threadpool(infer, image, **options)
     prediction = result[0]
     if prediction.boxes is None or len(prediction.boxes) == 0:
         return {
@@ -151,8 +157,9 @@ async def predict(request: Request, _user: User = Depends(get_current_user)):
     confidences = boxes.conf.cpu().tolist()
     class_ids = boxes.cls.cpu().tolist()
     coordinates = boxes.xyxy.cpu().tolist()
+    track_ids = boxes.id.int().cpu().tolist() if track and boxes.id is not None else [None] * len(class_ids)
     detections = []
-    for class_id, confidence, xyxy in zip(class_ids, confidences, coordinates):
+    for class_id, confidence, xyxy, track_id in zip(class_ids, confidences, coordinates, track_ids):
         class_name = prediction.names[int(class_id)]
         key, label, advice = category_for(class_name)
         detections.append({
@@ -161,7 +168,30 @@ async def predict(request: Request, _user: User = Depends(get_current_user)):
             "category": key,
             "confidence": round(confidence, 4),
             "box": [round(value, 1) for value in xyxy],
+            "track_id": track_id,
             "advice": advice,
         })
     detections.sort(key=lambda item: item["confidence"], reverse=True)
     return {"found": True, "detections": detections, "image_size": [image.width, image.height]}
+
+
+# Video and live camera clients send extracted frames as image bytes. Every response
+# uses the same detection schema, including `box: [x1, y1, x2, y2]` in pixels.
+@app.post("/predict/image")
+async def predict_uploaded_image(request: Request, _user: User = Depends(get_current_user)):
+    return await predict_image(request, _user)
+
+
+@app.post("/predict/video/frame")
+async def predict_video_frame(request: Request, _user: User = Depends(get_current_user)):
+    return await predict_image(request, _user, track=True)
+
+
+@app.post("/predict/camera/frame")
+async def predict_camera_frame(request: Request, _user: User = Depends(get_current_user)):
+    return await predict_image(request, _user)
+
+
+@app.post("/predict", include_in_schema=False)
+async def predict_legacy(request: Request, _user: User = Depends(get_current_user)):
+    return await predict_image(request, _user)
