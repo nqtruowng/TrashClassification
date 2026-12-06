@@ -1,6 +1,5 @@
 """JWT cookie authentication and PostgreSQL user storage."""
 
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import uuid4
@@ -13,23 +12,14 @@ from sqlalchemy import DateTime, String, create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from src.backend.settings import settings
 
-DATABASE_URL = os.environ.get(
-    "DATABASE_URL", "postgresql+psycopg://greenlens:greenlens@localhost:5432/greenlens"
-)
-JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "")
+
 JWT_ALGORITHM = "HS256"
 JWT_ISSUER = "greenlens"
-JWT_ACCESS_TOKEN_MINUTES = int(os.environ.get("JWT_ACCESS_TOKEN_MINUTES", "720"))
-AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "false").lower() == "true"
 AUTH_COOKIE_NAME = "greenlens_access"
-ADMIN_EMAILS = {
-    email.strip().lower()
-    for email in os.environ.get("ADMIN_EMAILS", "").split(",")
-    if email.strip()
-}
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+engine = create_engine(settings.database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 password_hash = PasswordHash.recommended()
 
@@ -71,10 +61,10 @@ def create_access_token(user: User) -> str:
             "email": user.email,
             "iss": JWT_ISSUER,
             "iat": now,
-            "exp": now + timedelta(minutes=JWT_ACCESS_TOKEN_MINUTES),
+            "exp": now + timedelta(minutes=settings.jwt_access_token_minutes),
             "jti": str(uuid4()),
         },
-        JWT_SECRET_KEY,
+        settings.jwt_secret_key,
         algorithm=JWT_ALGORITHM,
     )
 
@@ -91,7 +81,7 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Vui lòng đăng nhập.")
 
     try:
-        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM], issuer=JWT_ISSUER)
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[JWT_ALGORITHM], issuer=JWT_ISSUER)
         user_id = payload.get("sub")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Phiên đăng nhập không hợp lệ hoặc đã hết hạn.") from None
@@ -103,7 +93,14 @@ def get_current_user(
 
 
 def role_for(email: str) -> str:
-    return "admin" if email.strip().lower() in ADMIN_EMAILS else "user"
+    return "admin" if email.strip().lower() in settings.admin_emails else "user"
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Chặn mọi route quản trị với tài khoản không phải admin."""
+    if user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Chỉ admin được phép truy cập.")
+    return user
 
 
 def register_user(session: Session, credentials: Credentials) -> User:

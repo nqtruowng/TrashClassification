@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const iconPaths = {
   leaf: <><path d="M20.5 3.5C12 3.5 5 5.6 5 12.3a5.1 5.1 0 0 0 5.2 5.2c6.7 0 8.8-7 8.8-15.5Z" /><path d="M3 21c2.7-5.4 6.5-8.9 11.6-11.5" /></>,
@@ -224,7 +224,7 @@ export function RecognitionPanel({
     {mode === "video" && <>
       <input ref={videoFileRef} className="visually-hidden" type="file" accept="video/*" onChange={selectVideo} aria-label="Chọn video để nhận diện" />
       <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={loading || !selectedVideo} onClick={analyze}><Icon name="scan" />{loading ? "Đang phân tích…" : "Phân tích video"}<span aria-hidden="true">→</span></button></div>
-      {selectedVideo && <p className="selected-file">Video: <strong>{selectedVideo.name}</strong>{videoProgress && <span className="video-progress">{videoProgress}</span>}</p>}
+      {selectedVideo && <p className="selected-file">Video: <strong>{selectedVideo.name}</strong>{videoProgress && videoProgress.total > 0 && <span className="video-progress">{videoProgress.current}/{videoProgress.total} khung hình</span>}</p>}
     </>}
 
     {mode === "live" && <div className="camera-actions live-actions"><button className={`button ${streaming ? "button-muted" : "button-green"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
@@ -235,10 +235,9 @@ export function RecognitionPanel({
   </article>;
 }
 
-export function ResultCard({ best, result, loading, confidence, videoProgress }) {
+export function ResultCard({ best, result, loading, confidence }) {
   const categoryIcon = best?.category === "recycle" ? "recycle" : best?.category === "organic" ? "organic" : "other";
   return <article className="panel result-panel"><div className="panel-heading"><div><h2>Kết quả nhận diện</h2><p>Phân loại và hướng dẫn xử lý</p></div><span className={`pill ${best ? "pill-success" : ""}`}>{loading ? "Đang phân tích" : best ? `${result.detections.length} vật thể` : result ? "Không phát hiện" : "Chờ nhận diện"}</span></div>
-    {videoProgress && <div className="result-progress"><span style={{ width: `${videoProgress.percent}%` }} /></div>}
     {!best ? <div className="result-placeholder"><Icon name="spark" size={23} /><p>{result?.message || "Kết quả và hướng dẫn xử lý sẽ hiển thị ở đây."}</p></div> : <div className="result-content">
       <div className="prediction-title"><span className={`category-icon category-${best.category}`}><Icon name={categoryIcon} size={20} /></span><div><small>Loại rác được dự đoán</small><strong>{best.label}</strong></div></div>
       <div className="confidence-block"><div className="confidence-label"><span>Độ tin cậy</span><strong>{confidence}%</strong></div><div className="meter"><span style={{ width: `${confidence}%` }} /></div></div>
@@ -278,20 +277,186 @@ export function HistoryPage({ total, counts }) {
 const adminLinks = [["overview", "Tổng quan", "grid"], ["analytics", "Thống kê", "spark"], ["records", "Lịch sử nhận diện", "calendar"], ["models", "Model & đánh giá", "scan"], ["users", "Người dùng", "other"]];
 const demoUsers = [["linh.nguyen@email.com", "248", "5 phút trước", true], ["minh.tran@email.com", "186", "22 phút trước", true], ["ha.pham@email.com", "104", "1 giờ trước", false]];
 
+const RUN_STATUS = {
+  pending: ["Đang chờ", ""],
+  running: ["Đang đánh giá", "amber"],
+  done: ["Hoàn tất", "green"],
+  failed: ["Thất bại", "red"],
+};
+
+const METRIC_COLUMNS = [["precision", "PRECISION"], ["recall", "RECALL"], ["map50", "mAP@50"], ["map50_95", "mAP@50–95"]];
+
+function percentText(metrics, key) {
+  const value = metrics?.[key];
+  return typeof value === "number" ? `${(value * 100).toFixed(2)}%` : "—";
+}
+
+function sizeText(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function timeText(iso) {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+}
+
+export function ModelCenter({ metricsOnly = false }) {
+  const [runs, setRuns] = useState([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const fileRef = useRef(null);
+
+  async function load() {
+    try {
+      const response = await fetch("/api/admin/models", { credentials: "same-origin" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Không đọc được danh sách model.");
+      setRuns(data.runs);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoaded(true);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  // Chỉ poll khi còn job đang chạy, dừng ngay khi tất cả đã xong.
+  useEffect(() => {
+    if (!runs.some((run) => run.status === "pending" || run.status === "running")) return undefined;
+    const timer = window.setTimeout(load, 3000);
+    return () => window.clearTimeout(timer);
+  }, [runs]);
+
+  async function send(path, options, label) {
+    setError("");
+    setBusy(label);
+    try {
+      const response = await fetch(path, { method: "POST", credentials: "same-origin", ...options });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Yêu cầu không thành công.");
+      await load();
+    } catch (sendError) {
+      setError(sendError.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function upload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    return send(
+      `/api/admin/models?filename=${encodeURIComponent(file.name)}`,
+      { headers: { "Content-Type": "application/octet-stream" }, body: file },
+      "upload",
+    );
+  }
+
+  const activeRun = runs.find((run) => run.is_active) || null;
+
+  const metricCards = <>
+    <div className="cards admin-stats">
+      {METRIC_COLUMNS.map(([key, label]) => <article className="stat-card" key={key}>
+        <div className="stat-top">{label}</div>
+        <div className="stat-value">{percentText(activeRun?.metrics, key)}</div>
+        <div className="stat-foot">{activeRun ? `${activeRun.filename} · validation` : "Chưa có model nào được chọn"}</div>
+      </article>)}
+    </div>
+    {!activeRun && loaded && <div className="preview-data-note">Chưa có model nào được activate. Upload model .pt rồi bấm “Dùng model này”.</div>}
+    {activeRun && !activeRun.metrics && <div className="preview-data-note">Model đang chạy chưa có kết quả đánh giá{activeRun.error ? `: ${activeRun.error}` : "."}</div>}
+  </>;
+
+  if (metricsOnly) return <>{error && <div className="auth-error">{error}</div>}{metricCards}</>;
+
+  return <>
+    {error && <div className="auth-error">{error}</div>}
+    {metricCards}
+    <article className="panel">
+      <div className="panel-heading">
+        <div><h2>Upload model mới</h2><p>File .pt của YOLO. Sau khi upload, hệ thống tự chạy đánh giá ở chế độ nền.</p></div>
+        <button className="button button-green" type="button" disabled={busy === "upload"} onClick={() => fileRef.current?.click()}>
+          <Icon name="upload" size={15} />{busy === "upload" ? "Đang tải lên…" : "Chọn file .pt"}
+        </button>
+      </div>
+      <input ref={fileRef} type="file" accept=".pt" hidden onChange={upload} />
+      <p className="table-note">Chỉ admin upload được. File .pt được nạp bằng torch nên hãy chỉ dùng weights do bạn tự huấn luyện.</p>
+    </article>
+    <article className="panel admin-table-panel">
+      <div className="panel-heading">
+        <div><h2>Bảng chỉ số model</h2><p>Kết quả đánh giá trên tập test của dataset đã cấu hình.</p></div>
+        <button className="text-link" type="button" onClick={load}>Làm mới</button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>MODEL</th><th>TRẠNG THÁI</th>{METRIC_COLUMNS.map(([key, label]) => <th key={key}>{label}</th>)}<th>DUNG LƯỢNG</th><th>NGƯỜI UPLOAD</th><th>UPLOAD LÚC</th><th /></tr></thead>
+          <tbody>
+            {runs.map((run) => {
+              const [label, tone] = RUN_STATUS[run.status] || [run.status, ""];
+              const working = run.status === "pending" || run.status === "running";
+              return <tr key={run.id}>
+                <td>{run.filename}{run.is_active && <span className="pill green" style={{ marginLeft: 8 }}>Đang chạy</span>}</td>
+                <td>
+                  <span className={`pill ${tone}`}>{label}</span>
+                  {run.error && <small className="run-error" title={run.error}>{run.error}</small>}
+                </td>
+                {METRIC_COLUMNS.map(([key]) => <td key={key}>{percentText(run.metrics, key)}</td>)}
+                <td>{sizeText(run.size_bytes)}</td>
+                <td>{run.uploaded_by}</td>
+                <td>{timeText(run.created_at)}</td>
+                <td>
+                  <span className="row-actions">
+                    <button className="button button-outline" type="button" disabled={busy === run.id || run.is_active} onClick={() => send(`/api/admin/models/${run.id}/activate`, {}, run.id)}>Dùng model này</button>
+                    <button className="button button-outline" type="button" disabled={busy === run.id || working} onClick={() => send(`/api/admin/models/${run.id}/reeval`, {}, run.id)}>Đánh giá lại</button>
+                  </span>
+                </td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      {loaded && !runs.length && <div className="empty-state"><strong>Chưa có model nào được upload</strong><p>Upload file .pt để hệ thống đánh giá và hiện chỉ số tại đây.</p></div>}
+    </article>
+  </>;
+}
+
 export function AdminPortal({ onExit }) {
   const [view, setView] = useState("overview");
-  const [selectedModel, setSelectedModel] = useState("11-11-2026-yolo26n");
   const title = adminLinks.find(([id]) => id === view)?.[1] || "Tổng quan";
   return <div className="app-shell admin-app">
     <aside className="sidebar admin-sidebar"><Brand /><div className="workspace-label">ADMIN CONSOLE<strong>Quản trị hệ thống</strong></div><p className="nav-caption">QUẢN LÝ</p><nav className="side-nav" aria-label="Điều hướng admin">{adminLinks.map(([id, label, icon]) => <button key={id} className={`side-nav-item ${view === id ? "is-selected" : ""}`} type="button" onClick={() => setView(id)}><Icon name={icon} />{label}</button>)}</nav><div className="sidebar-note"><strong>Admin workspace</strong><small>Theo dõi dữ liệu toàn hệ thống</small></div><div className="sidebar-status"><span className="avatar">A</span><span><strong>System Admin</strong><small>Quản trị viên</small></span></div></aside>
     <div className="app-content"><header className="topbar"><div className="breadcrumb">Admin <span>/</span> <b>{title}</b></div><button className="logout-button" type="button" onClick={onExit}>Mở User portal</button></header><main className="main-area admin-main">
       {view === "overview" && <><div className="main-head"><div><p className="eyebrow">TOÀN HỆ THỐNG</p><h1>Tổng quan</h1><p className="subhead">Tình hình sử dụng và hiệu suất nhận diện.</p></div><span className="pill date-pill">30 ngày qua</span></div><div className="cards admin-stats">{[["Tổng người dùng", "1,284", "+12.8% so với tháng trước"], ["Lượt nhận diện", "18,426", "Tổng trên tất cả tài khoản"], ["User hoạt động", "362", "Trong 30 ngày gần nhất"], ["Model đang chạy", "11-11-2026", "best.pt · YOLO26n"]].map(([label, value, foot]) => <article className="stat-card" key={label}><div className="stat-top">{label}<span className="stat-icon"><Icon name="spark" size={15} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></article>)}</div><div className="preview-data-note">Dữ liệu minh họa cho bản xem trước giao diện.</div><div className="cards admin-overview-grid"><article className="panel"><div className="panel-heading"><div><h2>Lượt nhận diện</h2><p>Khối lượng theo ngày trong 7 ngày</p></div><span className="pill">7 ngày</span></div><div className="chart-bars">{[[42,"T2"],[61,"T3"],[53,"T4"],[78,"T5"],[67,"T6"],[92,"T7"],[72,"CN"]].map(([height, day]) => <div key={day}><i style={{height:`${height}%`}}/><small>{day}</small></div>)}</div></article><article className="panel"><div className="panel-heading"><div><h2>Phân loại rác</h2><p>Tỷ trọng detection</p></div></div><div className="distribution">{[["Tái chế",48,"green"],["Hữu cơ",31,"amber"],["Không tái chế",21,"gray"]].map(([label, value, tone]) => <div className="distribution-item" key={label}><div><span><i className={`legend-dot ${tone}-dot`}/>{label}</span><b>{value}%</b></div><div className={`distribution-bar ${tone}`}><span style={{width:`${value}%`}}/></div></div>)}</div></article></div><article className="panel admin-table-panel"><div className="panel-heading"><div><h2>Người dùng hoạt động</h2><p>Tài khoản có nhiều lượt nhận diện</p></div><button className="text-link" onClick={() => setView("users")}>Xem danh sách</button></div><div className="table-wrap"><table><thead><tr><th>NGƯỜI DÙNG</th><th>LƯỢT NHẬN DIỆN</th><th>HOẠT ĐỘNG GẦN ĐÂY</th><th>TRẠNG THÁI</th></tr></thead><tbody>{demoUsers.map(([email, count, recent, active]) => <tr key={email}><td>{email}</td><td>{count}</td><td>{recent}</td><td><span className={`pill ${active ? "green" : ""}`}>{active ? "Hoạt động" : "Không hoạt động"}</span></td></tr>)}</tbody></table></div></article></>}
-      {view === "analytics" && <><div className="main-head"><div><p className="eyebrow">ANALYTICS</p><h1>Thống kê toàn hệ thống</h1><p className="subhead">Xu hướng sử dụng và phân loại theo thời gian.</p></div></div><div className="cards admin-stats">{[["Precision validation","59.93%"],["Recall validation","53.06%"],["mAP@50","56.68%"],["mAP@50–95","41.73%"]].map(([label,value])=><article className="stat-card" key={label}><div className="stat-top">{label}</div><div className="stat-value">{value}</div><div className="stat-foot">YOLO26n · validation</div></article>)}</div><div className="preview-data-note">Metric minh họa từ lần validation của model YOLO26n.</div></>}
+      {view === "analytics" && <><div className="main-head"><div><p className="eyebrow">ANALYTICS</p><h1>Chỉ số model đang chạy</h1><p className="subhead">Kết quả đánh giá của model hiện phục vụ nhận diện.</p></div></div><ModelCenter metricsOnly /></>}
       {view === "records" && <><div className="main-head"><div><p className="eyebrow">RECOGNITION LOG</p><h1>Lịch sử nhận diện</h1><p className="subhead">Các lượt nhận diện gần đây trên hệ thống.</p></div></div><article className="panel admin-table-panel"><div className="table-wrap"><table><thead><tr><th>NGƯỜI DÙNG</th><th>VẬT THỂ</th><th>PHÂN LOẠI</th><th>ĐỘ TIN CẬY</th><th>THỜI GIAN</th></tr></thead><tbody>{[["linh.nguyen@email.com","Chai nhựa","Tái chế","96%","5 phút trước"],["minh.tran@email.com","Vỏ rau củ","Hữu cơ","91%","22 phút trước"],["ha.pham@email.com","Túi nhiều lớp","Không tái chế","84%","1 giờ trước"]].map(([email,item,category,confidence,time])=><tr key={email}><td>{email}</td><td>{item}</td><td>{category}</td><td>{confidence}</td><td>{time}</td></tr>)}</tbody></table></div><div className="table-note">Dữ liệu minh họa cho bản xem trước giao diện.</div></article></>}
-      {view === "models" && <><div className="main-head"><div><p className="eyebrow">MODEL CENTER</p><h1>Model & đánh giá</h1><p className="subhead">Model hiện được chọn để phục vụ nhận diện.</p></div><span className="pill green">Inference: {selectedModel}</span></div><div className="cards model-admin-grid"><article className="panel"><div className="panel-heading"><div><h2>Model trong workspace</h2><p>Chọn model dùng cho request tiếp theo.</p></div></div><div className="model-options">{[["11-11-2026-yolo26n","YOLO26n · best.pt"],["10-11-2026-yolo26n","YOLO26n · checkpoint"]].map(([name,detail])=><label className={`model-option ${selectedModel===name?'selected':''}`} key={name}><input type="radio" name="admin-model" checked={selectedModel===name} onChange={()=>setSelectedModel(name)} /><span><b>{name}</b><small>{detail}</small></span><em>{selectedModel===name?"Đang chạy":"Chọn"}</em></label>)}</div></article><article className="panel"><div className="panel-heading"><div><h2>Đánh giá model</h2><p>Metric validation của checkpoint đang chọn.</p></div></div><div className="eval-metrics">{[["Precision","59.93%"],["Recall","53.06%"],["mAP@50","56.68%"]].map(([label,value])=><div key={label}><span>{label}</span><b>{selectedModel==="11-11-2026-yolo26n"?value:"Chưa có dữ liệu"}</b></div>)}</div><p className="table-note">Confidence của một lượt nhận diện không phải Precision validation.</p></article></div></>}
+      {view === "models" && <><div className="main-head"><div><p className="eyebrow">MODEL CENTER</p><h1>Model & đánh giá</h1><p className="subhead">Upload model mới, theo dõi đánh giá nền và chọn model phục vụ nhận diện.</p></div></div><ModelCenter /></>}
       {view === "users" && <><div className="main-head"><div><p className="eyebrow">USER MANAGEMENT</p><h1>Người dùng</h1><p className="subhead">Theo dõi tài khoản và mức độ sử dụng.</p></div></div><article className="panel admin-table-panel"><div className="table-wrap"><table><thead><tr><th>EMAIL</th><th>LƯỢT NHẬN DIỆN</th><th>LẦN CUỐI</th><th>TRẠNG THÁI</th></tr></thead><tbody>{demoUsers.map(([email,count,recent,active])=><tr key={email}><td>{email}</td><td>{count}</td><td>{recent}</td><td><span className={`pill ${active?'green':''}`}>{active?'Hoạt động':'Không hoạt động'}</span></td></tr>)}</tbody></table></div></article></>}
     </main></div>
   </div>;
+}
+
+export function InferProgress({ loading, streaming, mode, videoProgress }) {
+  if (!loading && !streaming) return null;
+
+  // Chỉ có % thật khi biết tổng số khung hình (video). Ảnh đơn và camera trực
+  // tiếp là một request nên dùng thanh indeterminate, không bịa ra con số.
+  const percent = videoProgress && videoProgress.total ? videoProgress.percent : null;
+  const label = mode === "video" ? "Phân tích video" : mode === "live" ? "Camera trực tiếp" : "Nhận diện ảnh";
+  const detail = percent === null ? "Đang xử lý…" : `Khung hình ${videoProgress.current}/${videoProgress.total}`;
+
+  return <aside className="infer-tab" role="status" aria-live="polite">
+    <span className="infer-tab-head">
+      <Icon name="scan" size={14} />
+      <b>{label}</b>
+      {percent !== null && <span className="infer-tab-percent">{percent}%</span>}
+    </span>
+    {percent === null
+      ? <progress className="infer-bar" aria-label={`${label}: đang xử lý`} />
+      : <progress className="infer-bar" max="100" value={percent} aria-label={`${label}: ${percent}%`} />}
+    <small>{detail}</small>
+  </aside>;
 }
 
 export function Toast({ children }) {

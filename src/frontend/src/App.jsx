@@ -7,6 +7,7 @@ import {
   AuthPage,
   GuidePage,
   Icon,
+  InferProgress,
   PageHeading,
   RecognitionPanel,
   ResultCard,
@@ -329,11 +330,12 @@ function App() {
           </section>
           <section className="cards user-grid">
             <RecognitionPanel mode={mode} onModeChange={changeMode} videoRef={videoRef} fileRef={fileRef} videoFileRef={videoFileRef} streaming={streaming} previewUrl={previewUrl} videoUrl={videoUrl} resultImageUrl={resultImageUrl} result={result} selectedFile={selectedFile} selectedVideo={selectedVideo} loading={loading} modeLocked={loading && mode === "video"} videoProgress={videoProgress} error={error} cameraError={cameraError} toggleCamera={toggleCamera} selectFile={selectFile} selectVideo={selectVideo} analyze={analyze} />
-            <div className="right-stack"><ResultCard best={best} result={result} loading={loading} confidence={confidence} videoProgress={videoProgress} /><SessionCard counts={counts} total={total} /></div>
+            <div className="right-stack"><ResultCard best={best} result={result} loading={loading} confidence={confidence} /><SessionCard counts={counts} total={total} /></div>
           </section>
         </>}
       </main>
     </div>
+    <InferProgress loading={loading} streaming={streaming} mode={mode} videoProgress={videoProgress} />
     <Toast>{toast}</Toast>
   </div>;
 }

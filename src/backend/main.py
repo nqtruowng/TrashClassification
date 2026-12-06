@@ -1,9 +1,7 @@
 """FastAPI backend for the trash classification frontend."""
 
-import os
 from contextlib import asynccontextmanager
 from io import BytesIO
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -13,13 +11,12 @@ from ultralytics import YOLO
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.backend.admin import active_model, reset_interrupted_runs, router as admin_router
 from src.backend.auth import (
     AUTH_COOKIE_NAME,
-    AUTH_COOKIE_SECURE,
-    JWT_ACCESS_TOKEN_MINUTES,
-    JWT_SECRET_KEY,
     Base,
     Credentials,
+    SessionLocal,
     User,
     authenticate_user,
     create_access_token,
@@ -29,14 +26,7 @@ from src.backend.auth import (
     public_user,
     register_user,
 )
-
-
-ROOT = Path(__file__).resolve().parents[2]
-MODEL_PATH = Path(os.environ.get(
-    "MODEL_PATH",
-    str(ROOT / "model" / "11-11-2026-yolo26n" / "weights" / "best.pt"),
-))
-MAX_IMAGE_BYTES = int(os.environ.get("MAX_IMAGE_BYTES", str(20 * 1024 * 1024)))
+from src.backend.settings import settings
 
 
 def category_for(class_name: str) -> tuple[str, str, str]:
@@ -52,26 +42,36 @@ def category_for(class_name: str) -> tuple[str, str, str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if len(JWT_SECRET_KEY) < 32:
-        raise RuntimeError("JWT_SECRET_KEY phải có ít nhất 32 ký tự. Hãy cấu hình biến môi trường trước khi chạy backend.")
-    if JWT_ACCESS_TOKEN_MINUTES < 1:
-        raise RuntimeError("JWT_ACCESS_TOKEN_MINUTES phải lớn hơn 0.")
+    # Cấu hình đã được Settings kiểm tra lúc import, không cần validate lại ở đây.
     await run_in_threadpool(Base.metadata.create_all, engine)
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
-    if not MODEL_PATH.is_file():
-        raise FileNotFoundError(f"Không tìm thấy model: {MODEL_PATH}")
-    print(f"Đang tải model: {MODEL_PATH}")
-    app.state.model = YOLO(str(MODEL_PATH))
+    await run_in_threadpool(reset_interrupted_runs)
+
+    # DB là nguồn sự thật: mọi process boot lên đều nạp model đang được chọn.
+    with SessionLocal() as session:
+        selected = active_model(session)
+    weights, label = selected or (settings.model_path, settings.model_path.name)
+    if not weights.is_file():
+        raise FileNotFoundError(f"Không tìm thấy model: {weights}")
+    print(f"Đang tải model: {label} ({weights})")
+    app.state.model = await run_in_threadpool(YOLO, str(weights))
+    app.state.model_name = label
     yield
 
 
 app = FastAPI(title="Trash Classification API", version="1.0.0", lifespan=lifespan)
+app.include_router(admin_router)
 
 
 @app.get("/health")
 def health(request: Request):
-    return {"status": "ready", "model": MODEL_PATH.name, "loaded": hasattr(request.app.state, "model")}
+    return {
+        "status": "ready",
+        "environment": settings.environment,
+        "model": getattr(request.app.state, "model_name", settings.model_path.name),
+        "loaded": hasattr(request.app.state, "model"),
+    }
 
 
 def set_auth_cookie(response: Response, user: User) -> None:
@@ -79,9 +79,9 @@ def set_auth_cookie(response: Response, user: User) -> None:
         key=AUTH_COOKIE_NAME,
         value=create_access_token(user),
         httponly=True,
-        secure=AUTH_COOKIE_SECURE,
+        secure=settings.auth_cookie_secure,
         samesite="lax",
-        max_age=JWT_ACCESS_TOKEN_MINUTES * 60,
+        max_age=settings.jwt_access_token_minutes * 60,
         path="/",
     )
 
@@ -107,7 +107,7 @@ def current_user(user: User = Depends(get_current_user)):
 
 @app.post("/auth/logout")
 def logout(response: Response):
-    response.delete_cookie(AUTH_COOKIE_NAME, httponly=True, secure=AUTH_COOKIE_SECURE, samesite="lax", path="/")
+    response.delete_cookie(AUTH_COOKIE_NAME, httponly=True, secure=settings.auth_cookie_secure, samesite="lax", path="/")
     return {"message": "Đã đăng xuất."}
 
 
@@ -115,7 +115,7 @@ async def predict_image(request: Request, _user: User = Depends(get_current_user
     content_length = request.headers.get("content-length")
     if content_length:
         try:
-            if int(content_length) > MAX_IMAGE_BYTES:
+            if int(content_length) > settings.max_image_bytes:
                 return JSONResponse(status_code=413, content={"error": "Ảnh phải có dung lượng nhỏ hơn 20 MB."})
         except ValueError:
             return JSONResponse(status_code=400, content={"error": "Kích thước ảnh không hợp lệ."})
@@ -125,7 +125,7 @@ async def predict_image(request: Request, _user: User = Depends(get_current_user
     image_size = 0
     async for chunk in request.stream():
         image_size += len(chunk)
-        if image_size > MAX_IMAGE_BYTES:
+        if image_size > settings.max_image_bytes:
             return JSONResponse(status_code=413, content={"error": "Ảnh phải có dung lượng nhỏ hơn 20 MB."})
         image_chunks.append(chunk)
     if image_size == 0:

@@ -21,13 +21,25 @@ services:
       context: .
       dockerfile: src/backend/Dockerfile
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-local}
       MODEL_PATH: /models/best.pt
-      MAX_IMAGE_BYTES: 20971520
+      MAX_IMAGE_BYTES: ${MAX_IMAGE_BYTES:-20971520}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-greenlens}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-greenlens}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-720}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      MODEL_UPLOAD_DIR: /models/uploads
+      MAX_MODEL_BYTES: ${MAX_MODEL_BYTES:-536870912}
+      EVAL_DATA_YAML: /data/data.yaml
+      EVAL_IMGSZ: ${EVAL_IMGSZ:-640}
+      EVAL_DEVICE: ${EVAL_DEVICE:-cpu}
     volumes:
       - ${MODEL_FILE:-./model/11-11-2026-yolo26n/weights/best.pt}:/models/best.pt:ro
+      # Model do admin upload — giữ qua các lần restart container.
+      - model_uploads:/models/uploads
+      # Dataset để đánh giá model. Chưa có thì job eval báo failed, không bịa metric.
+      - ./processed-data:/data:ro
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -54,3 +66,4 @@ services:
 
 volumes:
   postgres_data:
+  model_uploads:
