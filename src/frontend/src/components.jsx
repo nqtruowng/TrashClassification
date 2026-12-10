@@ -178,31 +178,45 @@ function ModeSelector({ mode, onChange, disabled }) {
   </div>;
 }
 
+function DetectionOverlay({ result }) {
+  if (!result?.found || result.image_size?.length !== 2) return null;
+  const fontSize = Math.max(14, Math.min(result.image_size[0], result.image_size[1]) * 0.035);
+  return <svg className="detection-overlay" viewBox={`0 0 ${result.image_size[0]} ${result.image_size[1]}`} preserveAspectRatio="xMidYMid meet" aria-label="Khung nhận diện">
+    {result.detections.map((detection, index) => {
+      const [x1, y1, x2, y2] = detection.box || [];
+      if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+      const color = { recycle: "#73d18a", non_recyclable: "#ef8a79", organic: "#c4e66b", other: "#f0bd62" }[detection.category] || "#f0bd62";
+      return <g key={`${detection.class_name}-${index}`}>
+        <rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill={`${color}20`} stroke={color} strokeWidth={Math.max(3, fontSize / 7)} />
+        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {Math.round(detection.confidence * 100)}%</text>
+      </g>;
+    })}
+  </svg>;
+}
+
 export function RecognitionPanel({
   mode, onModeChange, videoRef, fileRef, videoFileRef, streaming, previewUrl,
   videoUrl, resultImageUrl, result, selectedFile, selectedVideo, loading,
-  modeLocked, videoProgress, error, cameraError, toggleCamera, selectFile, selectVideo, analyze,
+  error, cameraError, toggleCamera, selectFile, selectVideo, analyze, onVideoPlay, onVideoPause, onVideoSeek,
 }) {
   const imageForOverlay = mode === "image" && resultImageUrl;
   return <article className="panel camera-panel" id="recognition">
     <div className="panel-heading recognition-heading"><div><h2>Không gian nhận diện</h2><p>Chọn một chế độ để phân loại vật thể</p></div><span className={`pill ${streaming ? "pill-live" : ""}`}><i className="dot" />{streaming ? "Đang nhận diện" : "Model sẵn sàng"}</span></div>
-    <ModeSelector mode={mode} onChange={onModeChange} disabled={modeLocked} />
+    <ModeSelector mode={mode} onChange={onModeChange} />
     <div className={`camera-stage ${imageForOverlay || previewUrl || videoUrl || streaming ? "has-image" : ""}`}>
       {mode === "image" && imageForOverlay && <>
         <img className="camera-media" src={resultImageUrl} alt="Ảnh kết quả nhận diện" />
-        {result?.found && result.image_size?.length === 2 && <svg className="detection-overlay" viewBox={`0 0 ${result.image_size[0]} ${result.image_size[1]}`} preserveAspectRatio="xMidYMid meet" aria-label="Khung nhận diện">
-          {result.detections.map((detection, index) => {
-            const [x1, y1, x2, y2] = detection.box || [];
-            if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
-            const color = { recycle: "#73d18a", non_recyclable: "#ef8a79", organic: "#c4e66b", other: "#f0bd62" }[detection.category] || "#f0bd62";
-            const fontSize = Math.max(14, Math.min(result.image_size[0], result.image_size[1]) * 0.035);
-            return <g key={`${detection.class_name}-${index}`}><rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill={`${color}20`} stroke={color} strokeWidth={Math.max(3, fontSize / 7)} /><text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label} {Math.round(detection.confidence * 100)}%</text></g>;
-          })}
-        </svg>}
+        <DetectionOverlay result={result} />
       </>}
       {mode === "image" && !imageForOverlay && previewUrl && <img className="camera-media" src={previewUrl} alt="Ảnh đã chọn để nhận diện" />}
-      {mode === "video" && videoUrl && <video className="camera-media video-preview" src={videoUrl} controls preload="metadata" aria-label="Video đã chọn để nhận diện" />}
-      {mode === "live" && streaming && <video ref={videoRef} className="camera-media" autoPlay playsInline muted aria-label="Hình ảnh camera trực tuyến" />}
+      {mode === "video" && videoUrl && <>
+        <video className="camera-media video-preview" src={videoUrl} ref={videoRef} controls playsInline preload="metadata" onPlay={onVideoPlay} onPause={onVideoPause} onEnded={onVideoPause} onSeeking={onVideoSeek} aria-label="Video đang nhận diện" />
+        <DetectionOverlay result={result} />
+      </>}
+      {mode === "live" && streaming && <>
+        <video ref={videoRef} className="camera-media" autoPlay playsInline muted aria-label="Hình ảnh camera trực tuyến" />
+        <DetectionOverlay result={result} />
+      </>}
       {((mode === "image" && !previewUrl && !resultImageUrl) || (mode === "video" && !videoUrl) || (mode === "live" && !streaming)) && <>
         <span className="drop-content">
           <span className="upload-icon"><Icon name={mode === "image" ? "image" : mode === "video" ? "video" : "camera"} size={23} /></span>
@@ -212,7 +226,7 @@ export function RecognitionPanel({
       </>}
       {mode === "image" && (previewUrl || resultImageUrl) && <span className="camera-hint">Ảnh đã chọn</span>}
       {mode === "video" && videoUrl && <span className="camera-hint">Video · {selectedVideo?.name}</span>}
-      {streaming && <span className="camera-live"><i /> LIVE · ĐANG NHẬN DIỆN</span>}
+      {streaming && <span className="camera-live"><i /> {mode === "live" ? "LIVE · ĐANG NHẬN DIỆN" : "ĐANG NHẬN DIỆN"}</span>}
     </div>
 
     {mode === "image" && <>
@@ -223,8 +237,8 @@ export function RecognitionPanel({
 
     {mode === "video" && <>
       <input ref={videoFileRef} className="visually-hidden" type="file" accept="video/*" onChange={selectVideo} aria-label="Chọn video để nhận diện" />
-      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={loading || !selectedVideo} onClick={analyze}><Icon name="scan" />{loading ? "Đang phân tích…" : "Phân tích video"}<span aria-hidden="true">→</span></button></div>
-      {selectedVideo && <p className="selected-file">Video: <strong>{selectedVideo.name}</strong>{videoProgress && videoProgress.total > 0 && <span className="video-progress">{videoProgress.current}/{videoProgress.total} khung hình</span>}</p>}
+      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={!selectedVideo} onClick={analyze}><Icon name={streaming ? "close" : "scan"} />{streaming ? "Tạm dừng" : "Phát & nhận diện"}<span aria-hidden="true">→</span></button></div>
+      {selectedVideo && <p className="selected-file">Video: <strong>{selectedVideo.name}</strong>{streaming ? <span className="video-progress">đang nhận diện theo thời gian phát</span> : null}</p>}
     </>}
 
     {mode === "live" && <div className="camera-actions live-actions"><button className={`button ${streaming ? "button-muted" : "button-green"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
@@ -275,7 +289,6 @@ export function HistoryPage({ total, counts }) {
 }
 
 const adminLinks = [["overview", "Tổng quan", "grid"], ["analytics", "Thống kê", "spark"], ["records", "Lịch sử nhận diện", "calendar"], ["models", "Model & đánh giá", "scan"], ["users", "Người dùng", "other"]];
-const demoUsers = [["linh.nguyen@email.com", "248", "5 phút trước", true], ["minh.tran@email.com", "186", "22 phút trước", true], ["ha.pham@email.com", "104", "1 giờ trước", false]];
 
 const RUN_STATUS = {
   pending: ["Đang chờ", ""],
@@ -300,12 +313,11 @@ function timeText(iso) {
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 }
 
-export function ModelCenter({ metricsOnly = false }) {
+// Danh sách model dùng chung cho Model center và widget tiến độ ở góc phải.
+function useModelRuns() {
   const [runs, setRuns] = useState([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const fileRef = useRef(null);
 
   async function load() {
     try {
@@ -325,9 +337,48 @@ export function ModelCenter({ metricsOnly = false }) {
   // Chỉ poll khi còn job đang chạy, dừng ngay khi tất cả đã xong.
   useEffect(() => {
     if (!runs.some((run) => run.status === "pending" || run.status === "running")) return undefined;
-    const timer = window.setTimeout(load, 3000);
+    const timer = window.setTimeout(load, 2000);
     return () => window.clearTimeout(timer);
   }, [runs]);
+
+  return { runs, loaded, error, setError, load };
+}
+
+function EvalProgress({ runs }) {
+  const running = runs.find((run) => run.status === "running");
+  const waiting = runs.filter((run) => run.status === "pending").length;
+  const progress = running?.progress;
+  const [now, setNow] = useState(() => Date.now());
+  const [fetchedAt, setFetchedAt] = useState(() => Date.now());
+  // Server trả thời gian tại lúc poll; giữa hai lần poll đồng hồ tự đếm theo giây.
+  useEffect(() => { setFetchedAt(Date.now()); setNow(Date.now()); }, [progress]);
+  useEffect(() => {
+    if (!running && !waiting) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running, waiting]);
+  if (!running && !waiting) return null;
+
+  const tick = Math.max(0, Math.floor((now - fetchedAt) / 1000));
+  const total = progress?.total || 0;
+  const percent = progress?.percent ?? 0;
+  const eta = progress?.eta_s == null ? null : Math.max(0, progress.eta_s - tick);
+  return <aside className="infer-tab" aria-label="Tiến độ đánh giá model">
+    <span className="infer-tab-head">
+      <Icon name="scan" size={14} />
+      <b>{running ? `Đánh giá ${running.filename}` : "Đang chờ đánh giá"}</b>
+      {total > 0 && <span className="eval-percent">{percent}%</span>}
+    </span>
+    <progress className="infer-bar" value={total ? percent : undefined} max="100" aria-label={`Đánh giá model: ${percent}%`} />
+    <small>{!running ? `${waiting} model trong hàng chờ` : total ? `${progress.done}/${total} batch${waiting ? ` · ${waiting} model đang chờ` : ""}` : "Đang quét dữ liệu test…"}</small>
+    {progress && <small>Đã chạy {durationText(progress.elapsed_s + tick)}{eta != null ? ` · còn ~${durationText(eta)}` : ""}</small>}
+  </aside>;
+}
+
+export function ModelCenter({ metricsOnly = false, models }) {
+  const { runs, loaded, error, setError, load } = models;
+  const [busy, setBusy] = useState("");
+  const fileRef = useRef(null);
 
   async function send(path, options, label) {
     setError("");
@@ -422,40 +473,163 @@ export function ModelCenter({ metricsOnly = false }) {
   </>;
 }
 
+const CATEGORY_ROWS = [["recycle", "Tái chế", "green"], ["organic", "Hữu cơ", "amber"], ["non_recyclable", "Không tái chế", "gray"], ["other", "Khác", "gray"]];
+const KIND_LABELS = { image: "Ảnh", video: "Video", camera: "Camera" };
+const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const PAGE_SIZE = 50;
+
+function useAdminData(path) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setError("");
+    fetch(path, { credentials: "same-origin" })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || "Không tải được dữ liệu.");
+        if (active) setData(body);
+      })
+      .catch((loadError) => { if (active) setError(loadError.message); });
+    return () => { active = false; };
+  }, [path]);
+  return [data, error];
+}
+
+function numberText(value) {
+  return new Intl.NumberFormat("vi-VN").format(value ?? 0);
+}
+
+function durationText(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function objectTotal(categories) {
+  return Object.values(categories).reduce((sum, value) => sum + value, 0);
+}
+
+function UsageCards({ summary, extra }) {
+  return <div className="cards admin-stats">
+    {extra}
+    {[["Ảnh đã nhận diện", numberText(summary.images), "Mỗi lần phân tích một ảnh", "image"],
+      ["Video đã nhận diện", numberText(summary.videos), "Mỗi lượt phát video", "video"],
+      ["Phút camera", numberText(summary.camera_minutes), "Tổng thời gian bật camera trực tiếp", "camera"]].map(([label, value, foot, icon]) =>
+      <article className="stat-card" key={label}><div className="stat-top">{label}<span className="stat-icon"><Icon name={icon} size={15} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></article>)}
+  </div>;
+}
+
+function AdminOverview({ onShowUsers }) {
+  const [data, error] = useAdminData("/api/admin/overview?days=30");
+  if (error) return <div className="auth-error">{error}</div>;
+  if (!data) return <p className="subhead">Đang tải…</p>;
+  const { summary } = data;
+  const totals = data.daily.map((day) => day.image + day.video + day.camera);
+  const peak = Math.max(1, ...totals);
+  const objects = objectTotal(summary.categories);
+  return <>
+    <div className="main-head"><div><p className="eyebrow">TOÀN HỆ THỐNG</p><h1>Tổng quan</h1><p className="subhead">Model đang chạy: {data.model || "chưa chọn model"}</p></div><span className="pill date-pill">{data.days} ngày qua</span></div>
+    <UsageCards summary={summary} extra={<article className="stat-card"><div className="stat-top">Người dùng<span className="stat-icon"><Icon name="other" size={15} /></span></div><div className="stat-value">{numberText(data.total_users)}</div><div className="stat-foot">{numberText(summary.active_users)} tài khoản hoạt động trong {data.days} ngày</div></article>} />
+    <div className="cards admin-overview-grid">
+      <article className="panel"><div className="panel-heading"><div><h2>Lượt nhận diện</h2><p>Số ảnh, video và phiên camera theo ngày</p></div><span className="pill">7 ngày</span></div>
+        <div className="chart-bars">{data.daily.map((day, index) => <div key={day.date} title={`${day.image} ảnh · ${day.video} video · ${day.camera} phiên camera`}><i style={{ height: `${(totals[index] / peak) * 100}%` }} /><small>{WEEKDAYS[new Date(`${day.date}T00:00`).getDay()]}</small></div>)}</div>
+      </article>
+      <article className="panel"><div className="panel-heading"><div><h2>Phân loại rác</h2><p>{numberText(objects)} vật thể trong {data.days} ngày</p></div></div>
+        <div className="distribution">{CATEGORY_ROWS.filter(([key]) => key !== "other" || summary.categories.other).map(([key, label, tone]) => {
+          const percent = objects ? Math.round((summary.categories[key] / objects) * 100) : 0;
+          return <div className="distribution-item" key={key}><div><span><i className={`legend-dot ${tone}-dot`} />{label}</span><b>{percent}%</b></div><div className={`distribution-bar ${tone}`}><span style={{ width: `${percent}%` }} /></div></div>;
+        })}</div>
+      </article>
+    </div>
+    <article className="panel admin-table-panel"><div className="panel-heading"><div><h2>Người dùng hoạt động</h2><p>Tài khoản nhận diện nhiều vật thể nhất</p></div><button className="text-link" type="button" onClick={onShowUsers}>Xem danh sách</button></div>
+      <UserTable users={data.top_users} />
+    </article>
+  </>;
+}
+
+function UserTable({ users }) {
+  if (!users.length) return <div className="empty-state"><strong>Chưa có tài khoản nào</strong></div>;
+  return <div className="table-wrap"><table>
+    <thead><tr><th>EMAIL</th><th>VAI TRÒ</th><th>ẢNH</th><th>VIDEO</th><th>PHÚT CAMERA</th><th>VẬT THỂ</th><th>HOẠT ĐỘNG GẦN NHẤT</th><th>NGÀY TẠO</th></tr></thead>
+    <tbody>{users.map((user) => <tr key={user.email}>
+      <td>{user.email}</td>
+      <td><span className={`pill ${user.role === "admin" ? "green" : ""}`}>{user.role === "admin" ? "Admin" : "User"}</span></td>
+      <td>{numberText(user.images)}</td><td>{numberText(user.videos)}</td><td>{numberText(user.camera_minutes)}</td><td>{numberText(user.objects)}</td>
+      <td>{timeText(user.last_active)}</td><td>{timeText(user.created_at)}</td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+function AdminRecords() {
+  const [kind, setKind] = useState("");
+  const [page, setPage] = useState(0);
+  const [data, error] = useAdminData(`/api/admin/recognitions?limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}${kind ? `&kind=${kind}` : ""}`);
+  function filter(next) { setKind(next); setPage(0); }
+  return <>
+    <div className="main-head"><div><p className="eyebrow">RECOGNITION LOG</p><h1>Lịch sử nhận diện</h1><p className="subhead">Mỗi dòng là một ảnh, một lượt phát video hoặc một lần bật camera.</p></div></div>
+    {error && <div className="auth-error">{error}</div>}
+    {data && <UsageCards summary={data.summary} />}
+    <article className="panel admin-table-panel">
+      <div className="panel-heading"><div><h2>Phiên nhận diện</h2><p>Mới nhất lên đầu</p></div>
+        <span className="row-actions">{[["", "Tất cả"], ...Object.entries(KIND_LABELS)].map(([value, label]) => <button key={value} type="button" className={`button ${kind === value ? "button-green" : "button-outline"}`} onClick={() => filter(value)}>{label}</button>)}</span>
+      </div>
+      {data && (data.items.length ? <div className="table-wrap"><table>
+        <thead><tr><th>NGƯỜI DÙNG</th><th>LOẠI</th><th>VẬT THỂ</th><th>PHÂN LOẠI</th><th>THỜI LƯỢNG</th><th>FRAME</th><th>BẮT ĐẦU</th></tr></thead>
+        <tbody>{data.items.map((item) => <tr key={item.id}>
+          <td>{item.email}</td>
+          <td>{KIND_LABELS[item.kind] || item.kind}</td>
+          <td>{numberText(objectTotal(item.categories))}</td>
+          <td>{CATEGORY_ROWS.filter(([key]) => item.categories[key]).map(([key, label]) => `${label} ${item.categories[key]}`).join(" · ") || "—"}</td>
+          <td>{item.kind === "image" ? "—" : durationText(item.seconds)}</td>
+          <td>{numberText(item.frames)}</td>
+          <td>{timeText(item.started_at)}</td>
+        </tr>)}</tbody>
+      </table></div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có lượt nhận diện</strong><p>Lượt nhận diện của người dùng sẽ xuất hiện tại đây.</p></div>)}
+      <div className="table-note row-actions">
+        <button className="button button-outline" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Trang trước</button>
+        <span>Trang {page + 1}</span>
+        <button className="button button-outline" type="button" disabled={!data || data.items.length < PAGE_SIZE} onClick={() => setPage(page + 1)}>Trang sau</button>
+      </div>
+    </article>
+  </>;
+}
+
+function AdminUsers() {
+  const [data, error] = useAdminData("/api/admin/users");
+  return <>
+    <div className="main-head"><div><p className="eyebrow">USER MANAGEMENT</p><h1>Người dùng</h1><p className="subhead">Theo dõi tài khoản và mức độ sử dụng.</p></div></div>
+    {error && <div className="auth-error">{error}</div>}
+    <article className="panel admin-table-panel">{data ? <UserTable users={data.users} /> : !error && <p className="table-note">Đang tải…</p>}</article>
+  </>;
+}
+
 export function AdminPortal({ onExit }) {
   const [view, setView] = useState("overview");
+  const models = useModelRuns();
   const title = adminLinks.find(([id]) => id === view)?.[1] || "Tổng quan";
   return <div className="app-shell admin-app">
     <aside className="sidebar admin-sidebar"><Brand /><div className="workspace-label">ADMIN CONSOLE<strong>Quản trị hệ thống</strong></div><p className="nav-caption">QUẢN LÝ</p><nav className="side-nav" aria-label="Điều hướng admin">{adminLinks.map(([id, label, icon]) => <button key={id} className={`side-nav-item ${view === id ? "is-selected" : ""}`} type="button" onClick={() => setView(id)}><Icon name={icon} />{label}</button>)}</nav><div className="sidebar-note"><strong>Admin workspace</strong><small>Theo dõi dữ liệu toàn hệ thống</small></div><div className="sidebar-status"><span className="avatar">A</span><span><strong>System Admin</strong><small>Quản trị viên</small></span></div></aside>
     <div className="app-content"><header className="topbar"><div className="breadcrumb">Admin <span>/</span> <b>{title}</b></div><button className="logout-button" type="button" onClick={onExit}>Mở User portal</button></header><main className="main-area admin-main">
-      {view === "overview" && <><div className="main-head"><div><p className="eyebrow">TOÀN HỆ THỐNG</p><h1>Tổng quan</h1><p className="subhead">Tình hình sử dụng và hiệu suất nhận diện.</p></div><span className="pill date-pill">30 ngày qua</span></div><div className="cards admin-stats">{[["Tổng người dùng", "1,284", "+12.8% so với tháng trước"], ["Lượt nhận diện", "18,426", "Tổng trên tất cả tài khoản"], ["User hoạt động", "362", "Trong 30 ngày gần nhất"], ["Model đang chạy", "11-11-2026", "best.pt · YOLO26n"]].map(([label, value, foot]) => <article className="stat-card" key={label}><div className="stat-top">{label}<span className="stat-icon"><Icon name="spark" size={15} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></article>)}</div><div className="preview-data-note">Dữ liệu minh họa cho bản xem trước giao diện.</div><div className="cards admin-overview-grid"><article className="panel"><div className="panel-heading"><div><h2>Lượt nhận diện</h2><p>Khối lượng theo ngày trong 7 ngày</p></div><span className="pill">7 ngày</span></div><div className="chart-bars">{[[42,"T2"],[61,"T3"],[53,"T4"],[78,"T5"],[67,"T6"],[92,"T7"],[72,"CN"]].map(([height, day]) => <div key={day}><i style={{height:`${height}%`}}/><small>{day}</small></div>)}</div></article><article className="panel"><div className="panel-heading"><div><h2>Phân loại rác</h2><p>Tỷ trọng detection</p></div></div><div className="distribution">{[["Tái chế",48,"green"],["Hữu cơ",31,"amber"],["Không tái chế",21,"gray"]].map(([label, value, tone]) => <div className="distribution-item" key={label}><div><span><i className={`legend-dot ${tone}-dot`}/>{label}</span><b>{value}%</b></div><div className={`distribution-bar ${tone}`}><span style={{width:`${value}%`}}/></div></div>)}</div></article></div><article className="panel admin-table-panel"><div className="panel-heading"><div><h2>Người dùng hoạt động</h2><p>Tài khoản có nhiều lượt nhận diện</p></div><button className="text-link" onClick={() => setView("users")}>Xem danh sách</button></div><div className="table-wrap"><table><thead><tr><th>NGƯỜI DÙNG</th><th>LƯỢT NHẬN DIỆN</th><th>HOẠT ĐỘNG GẦN ĐÂY</th><th>TRẠNG THÁI</th></tr></thead><tbody>{demoUsers.map(([email, count, recent, active]) => <tr key={email}><td>{email}</td><td>{count}</td><td>{recent}</td><td><span className={`pill ${active ? "green" : ""}`}>{active ? "Hoạt động" : "Không hoạt động"}</span></td></tr>)}</tbody></table></div></article></>}
-      {view === "analytics" && <><div className="main-head"><div><p className="eyebrow">ANALYTICS</p><h1>Chỉ số model đang chạy</h1><p className="subhead">Kết quả đánh giá của model hiện phục vụ nhận diện.</p></div></div><ModelCenter metricsOnly /></>}
-      {view === "records" && <><div className="main-head"><div><p className="eyebrow">RECOGNITION LOG</p><h1>Lịch sử nhận diện</h1><p className="subhead">Các lượt nhận diện gần đây trên hệ thống.</p></div></div><article className="panel admin-table-panel"><div className="table-wrap"><table><thead><tr><th>NGƯỜI DÙNG</th><th>VẬT THỂ</th><th>PHÂN LOẠI</th><th>ĐỘ TIN CẬY</th><th>THỜI GIAN</th></tr></thead><tbody>{[["linh.nguyen@email.com","Chai nhựa","Tái chế","96%","5 phút trước"],["minh.tran@email.com","Vỏ rau củ","Hữu cơ","91%","22 phút trước"],["ha.pham@email.com","Túi nhiều lớp","Không tái chế","84%","1 giờ trước"]].map(([email,item,category,confidence,time])=><tr key={email}><td>{email}</td><td>{item}</td><td>{category}</td><td>{confidence}</td><td>{time}</td></tr>)}</tbody></table></div><div className="table-note">Dữ liệu minh họa cho bản xem trước giao diện.</div></article></>}
-      {view === "models" && <><div className="main-head"><div><p className="eyebrow">MODEL CENTER</p><h1>Model & đánh giá</h1><p className="subhead">Upload model mới, theo dõi đánh giá nền và chọn model phục vụ nhận diện.</p></div></div><ModelCenter /></>}
-      {view === "users" && <><div className="main-head"><div><p className="eyebrow">USER MANAGEMENT</p><h1>Người dùng</h1><p className="subhead">Theo dõi tài khoản và mức độ sử dụng.</p></div></div><article className="panel admin-table-panel"><div className="table-wrap"><table><thead><tr><th>EMAIL</th><th>LƯỢT NHẬN DIỆN</th><th>LẦN CUỐI</th><th>TRẠNG THÁI</th></tr></thead><tbody>{demoUsers.map(([email,count,recent,active])=><tr key={email}><td>{email}</td><td>{count}</td><td>{recent}</td><td><span className={`pill ${active?'green':''}`}>{active?'Hoạt động':'Không hoạt động'}</span></td></tr>)}</tbody></table></div></article></>}
+      {view === "overview" && <AdminOverview onShowUsers={() => setView("users")} />}
+      {view === "analytics" && <><div className="main-head"><div><p className="eyebrow">ANALYTICS</p><h1>Chỉ số model đang chạy</h1><p className="subhead">Kết quả đánh giá của model hiện phục vụ nhận diện.</p></div></div><ModelCenter metricsOnly models={models} /></>}
+      {view === "records" && <AdminRecords />}
+      {view === "models" && <><div className="main-head"><div><p className="eyebrow">MODEL CENTER</p><h1>Model & đánh giá</h1><p className="subhead">Upload model mới, theo dõi đánh giá nền và chọn model phục vụ nhận diện.</p></div></div><ModelCenter models={models} /></>}
+      {view === "users" && <AdminUsers />}
     </main></div>
+    <EvalProgress runs={models.runs} />
   </div>;
 }
 
-export function InferProgress({ loading, streaming, mode, videoProgress }) {
+export function InferProgress({ loading, streaming, mode }) {
   if (!loading && !streaming) return null;
-
-  // Chỉ có % thật khi biết tổng số khung hình (video). Ảnh đơn và camera trực
-  // tiếp là một request nên dùng thanh indeterminate, không bịa ra con số.
-  const percent = videoProgress && videoProgress.total ? videoProgress.percent : null;
-  const label = mode === "video" ? "Phân tích video" : mode === "live" ? "Camera trực tiếp" : "Nhận diện ảnh";
-  const detail = percent === null ? "Đang xử lý…" : `Khung hình ${videoProgress.current}/${videoProgress.total}`;
+  const label = mode === "video" ? "Nhận diện video" : mode === "live" ? "Camera trực tiếp" : "Nhận diện ảnh";
 
   return <aside className="infer-tab" role="status" aria-live="polite">
     <span className="infer-tab-head">
       <Icon name="scan" size={14} />
       <b>{label}</b>
-      {percent !== null && <span className="infer-tab-percent">{percent}%</span>}
     </span>
-    {percent === null
-      ? <progress className="infer-bar" aria-label={`${label}: đang xử lý`} />
-      : <progress className="infer-bar" max="100" value={percent} aria-label={`${label}: ${percent}%`} />}
-    <small>{detail}</small>
+    <progress className="infer-bar" aria-label={`${label}: đang xử lý`} />
+    <small>Đang xử lý…</small>
   </aside>;
 }
 

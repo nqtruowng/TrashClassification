@@ -1,10 +1,14 @@
 """Self-check cho settings và validate upload model.
 
 Chạy: uv run python -B -m src.backend.selfcheck
+Check đếm lịch sử nhận diện cần một database Postgres TRỐNG, bị xóa sạch bảng sau khi chạy:
+  SELFCHECK_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/greenlens_selfcheck
 """
 
 import os
 import sys
+from datetime import timedelta
+from types import SimpleNamespace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,16 +18,25 @@ if str(ROOT) not in sys.path:
 # Xóa env thật để check không phụ thuộc môi trường máy đang chạy.
 for key in (
     "ENVIRONMENT", "ADMIN_EMAILS", "AUTH_COOKIE_SECURE", "JWT_ACCESS_TOKEN_MINUTES",
-    "DATABASE_URL", "MODEL_PATH", "MAX_IMAGE_BYTES", "MODEL_UPLOAD_DIR",
+    "DATABASE_URL", "MAX_IMAGE_BYTES", "MODEL_UPLOAD_DIR",
     "MAX_MODEL_BYTES", "EVAL_DATA_YAML", "EVAL_IMGSZ", "EVAL_DEVICE",
 ):
     os.environ.pop(key, None)
 os.environ["JWT_SECRET_KEY"] = "s" * 32
+SELFCHECK_DB = os.environ.get("SELFCHECK_DATABASE_URL")
+if SELFCHECK_DB:
+    os.environ["DATABASE_URL"] = SELFCHECK_DB
 
 from fastapi import HTTPException  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 
-from src.backend.admin import ModelRun, safe_model_filename, weights_path  # noqa: E402
+from sqlalchemy import update  # noqa: E402
+
+from src.backend.admin import (  # noqa: E402
+    ModelRun, Recognition, _progress, eval_progress, list_recognitions, overview, record_recognition, safe_model_filename, summarize,
+    user_stats, weights_path,
+)
+from src.backend.auth import Base, SessionLocal, User, engine  # noqa: E402
 from src.backend.settings import Settings, settings  # noqa: E402
 
 SECRET = "k" * 32
@@ -62,7 +75,6 @@ def check_settings() -> None:
     assert build(environment="cloud", auth_cookie_secure=True).environment == "cloud"
     assert build(jwt_access_token_minutes="60").jwt_access_token_minutes == 60
     assert build(auth_cookie_secure="true").auth_cookie_secure is True
-    assert build(model_path="/tmp/x.pt").model_path == Path("/tmp/x.pt")
     print("ok  settings: parse, coerce, validate")
 
 
@@ -137,9 +149,83 @@ def check_weights_path() -> None:
     print("ok  weights_path: không thoát khỏi MODEL_UPLOAD_DIR")
 
 
+def check_recognitions() -> None:
+    if not SELFCHECK_DB:
+        print("bỏ  recognitions: chưa set SELFCHECK_DATABASE_URL")
+        return
+    Base.metadata.create_all(engine)
+    try:
+        with SessionLocal() as session:
+            alice, bob = User(email="a@x.com", password_hash="x"), User(email="b@x.com", password_hash="x")
+            session.add_all([alice, bob])
+            session.commit()
+
+        def det(category, track_id=None):
+            return {"category": category, "track_id": track_id}
+
+        video, camera = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+        # Video: track 1 xuất hiện ở cả hai frame, chỉ tính một lần.
+        # Box chưa có track_id (tracker chưa xác nhận) được vẽ nhưng không được đếm.
+        record_recognition(alice.id, "video", video, [det("recycle", 1), det("organic", 2), det("other")])
+        record_recognition(alice.id, "video", video, [det("recycle", 1), det("recycle", 3)])
+        # Bob đoán được session id của Alice: không được ghi vào phiên của Alice.
+        record_recognition(bob.id, "video", video, [det("other", 9)])
+        # Camera: frame rỗng vẫn tính thời lượng.
+        record_recognition(alice.id, "camera", camera, [det("non_recyclable")])
+        record_recognition(alice.id, "camera", camera, [])
+        record_recognition(bob.id, "image", "00000000-0000-4000-8000-000000000003", [det("organic"), det("organic")])
+
+        with SessionLocal() as session:
+            row = session.get(Recognition, video)
+            assert (row.frames, row.recycle, row.organic, row.other) == (2, 2, 1, 0), (row.frames, row.recycle, row.organic, row.other)
+            assert sorted(row.seen_tracks) == [1, 2, 3], row.seen_tracks
+            assert session.get(Recognition, camera).frames == 2
+            # Giả lập camera bật 90 giây.
+            session.execute(update(Recognition).where(Recognition.id == camera)
+                            .values(last_frame_at=Recognition.started_at + timedelta(seconds=90)))
+            session.commit()
+
+            summary = summarize(session)
+            assert summary["images"] == 1 and summary["videos"] == 1, summary
+            assert summary["camera_minutes"] == 1.5, summary
+            assert summary["active_users"] == 2, summary
+            assert summary["categories"] == {"recycle": 2, "organic": 3, "non_recyclable": 1, "other": 0}, summary
+
+            stats = {row["email"]: row for row in user_stats(session)}
+            assert (stats["a@x.com"]["videos"], stats["a@x.com"]["camera_minutes"], stats["a@x.com"]["objects"]) == (1, 1.5, 4)
+            assert (stats["b@x.com"]["images"], stats["b@x.com"]["objects"]) == (1, 2)
+            assert user_stats(session, limit=1)[0]["email"] == "a@x.com"
+
+            request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(model_name="best.pt")))
+            data = overview(request, days=30, session=session)
+            assert data["total_users"] == 2 and data["model"] == "best.pt"
+            assert len(data["daily"]) == 7 and data["daily"][-1] | {"date": None} == {"date": None, "image": 1, "video": 1, "camera": 1}, data["daily"]
+            videos = list_recognitions(kind="video", limit=50, offset=0, session=session)["items"]
+            assert [(item["email"], item["frames"]) for item in videos] == [("a@x.com", 2)], videos
+        print("ok  recognitions: chống đếm trùng track, chặn session người khác, phút camera, thống kê")
+    finally:
+        Base.metadata.drop_all(engine)
+
+
+def check_eval_progress() -> None:
+    import time
+
+    assert eval_progress("missing") is None
+    _progress["r"] = (0, 0, time.monotonic() - 5)
+    early = eval_progress("r")
+    assert (early["percent"], early["eta_s"], early["elapsed_s"]) == (0.0, None, 5), early
+    _progress["r"] = (25, 100, time.monotonic() - 60)
+    mid = eval_progress("r")
+    assert (mid["percent"], mid["elapsed_s"], mid["eta_s"]) == (25.0, 60, 180), mid
+    _progress.pop("r")
+    print("ok  eval_progress: phần trăm, thời gian đã chạy, ETA")
+
+
 if __name__ == "__main__":
     check_settings()
     check_settings_from_env()
     check_upload_filename()
     check_weights_path()
+    check_eval_progress()
+    check_recognitions()
     print("Tất cả check đều pass.")

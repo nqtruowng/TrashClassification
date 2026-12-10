@@ -1,3 +1,5 @@
+# Cấu hình nằm trong .env (copy từ .env.example). Model không đóng gói sẵn:
+# admin upload file .pt trong Admin portal rồi bấm "Dùng model này".
 services:
   db:
     image: postgres:17-alpine
@@ -8,11 +10,10 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-greenlens} -d ${POSTGRES_DB:-greenlens}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
-      timeout: 5s
       retries: 10
     restart: unless-stopped
 
@@ -20,43 +21,26 @@ services:
     build:
       context: .
       dockerfile: src/backend/Dockerfile
+    env_file: .env
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-local}
-      MODEL_PATH: /models/best.pt
-      MAX_IMAGE_BYTES: ${MAX_IMAGE_BYTES:-20971520}
+      # .env trỏ DB vào localhost cho lúc chạy ngoài Docker; trong compose DB là service `db`.
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-greenlens}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-greenlens}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
-      JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-720}
-      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
-      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      MODEL_UPLOAD_DIR: /models/uploads
-      MAX_MODEL_BYTES: ${MAX_MODEL_BYTES:-536870912}
-      EVAL_DATA_YAML: /data/data.yaml
-      EVAL_IMGSZ: ${EVAL_IMGSZ:-640}
-      EVAL_DEVICE: ${EVAL_DEVICE:-cpu}
     volumes:
-      - ${MODEL_FILE:-./model/11-11-2026-yolo26n/weights/best.pt}:/models/best.pt:ro
-      # Model do admin upload — giữ qua các lần restart container.
-      - model_uploads:/models/uploads
-      # Dataset để đánh giá model. Chưa có thì job eval báo failed, không bịa metric.
-      - ./processed-data:/data:ro
+      - model_uploads:/app/model/uploads   # model admin upload, giữ qua các lần restart
+      - ./test:/app/test:ro                # tập test (ảnh + nhãn YOLO) để đánh giá model
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 30s
-      timeout: 5s
-      retries: 3
       start_period: 60s
     restart: unless-stopped
 
   frontend:
-    build:
-      context: ./src/frontend
-      dockerfile: Dockerfile
+    build: ./src/frontend
     depends_on:
       backend:
         condition: service_healthy

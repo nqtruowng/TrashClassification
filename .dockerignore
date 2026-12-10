@@ -11,3 +11,5 @@ docs
 model
 weights
 *.zip
+test
+test.cache

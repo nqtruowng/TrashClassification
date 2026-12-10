@@ -1,17 +1,22 @@
 """FastAPI backend for the trash classification frontend."""
 
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from io import BytesIO
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
+from ultralytics.trackers.byte_tracker import BYTETracker
+from ultralytics.utils import YAML, IterableSimpleNamespace
+from ultralytics.utils.checks import check_yaml
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.backend.admin import active_model, reset_interrupted_runs, router as admin_router
+from src.backend.admin import active_model, record_recognition, reset_interrupted_runs, router as admin_router
 from src.backend.auth import (
     AUTH_COOKIE_NAME,
     Base,
@@ -40,6 +45,24 @@ def category_for(class_name: str) -> tuple[str, str, str]:
     return "other", class_name, "Kiểm tra hướng dẫn phân loại rác tại địa phương."
 
 
+TRACKER_CFG = IterableSimpleNamespace(**YAML.load(check_yaml("bytetrack.yaml")))
+# Mỗi phiên video một tracker riêng: model.track(persist=True) dùng chung một tracker
+# cho mọi user, hai video phát cùng lúc sẽ trộn track của nhau.
+# ponytail: giữ tối đa 256 phiên trong RAM của process, phiên cũ nhất bị bỏ trước;
+# nhiều worker/replica thì tracker phải đi theo phiên (sticky session).
+_trackers: OrderedDict[str, BYTETracker] = OrderedDict()
+MAX_TRACKERS = 256
+
+
+def tracker_for(session_id: str) -> BYTETracker:
+    """Chỉ gọi từ event loop (không phải threadpool) nên không cần lock."""
+    tracker = _trackers.pop(session_id, None) or BYTETracker(TRACKER_CFG)
+    _trackers[session_id] = tracker
+    while len(_trackers) > MAX_TRACKERS:
+        _trackers.popitem(last=False)
+    return tracker
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Cấu hình đã được Settings kiểm tra lúc import, không cần validate lại ở đây.
@@ -49,14 +72,16 @@ async def lifespan(app: FastAPI):
     await run_in_threadpool(reset_interrupted_runs)
 
     # DB là nguồn sự thật: mọi process boot lên đều nạp model đang được chọn.
+    # Chưa có thì vẫn chạy để admin đăng nhập upload model; /predict trả 503 tới lúc đó.
     with SessionLocal() as session:
         selected = active_model(session)
-    weights, label = selected or (settings.model_path, settings.model_path.name)
-    if not weights.is_file():
-        raise FileNotFoundError(f"Không tìm thấy model: {weights}")
-    print(f"Đang tải model: {label} ({weights})")
-    app.state.model = await run_in_threadpool(YOLO, str(weights))
-    app.state.model_name = label
+    if selected:
+        weights, label = selected
+        print(f"Đang tải model: {label} ({weights})")
+        app.state.model = await run_in_threadpool(YOLO, str(weights))
+        app.state.model_name = label
+    else:
+        print("Chưa có model được chọn: admin upload .pt trong Admin portal rồi bấm 'Dùng model này'.")
     yield
 
 
@@ -69,7 +94,7 @@ def health(request: Request):
     return {
         "status": "ready",
         "environment": settings.environment,
-        "model": getattr(request.app.state, "model_name", settings.model_path.name),
+        "model": getattr(request.app.state, "model_name", None),
         "loaded": hasattr(request.app.state, "model"),
     }
 
@@ -111,7 +136,7 @@ def logout(response: Response):
     return {"message": "Đã đăng xuất."}
 
 
-async def predict_image(request: Request, _user: User = Depends(get_current_user), *, track: bool = False):
+async def predict_image(request: Request, user: User, *, kind: str, session_id: str | None = None, track: bool = False):
     content_length = request.headers.get("content-length")
     if content_length:
         try:
@@ -139,25 +164,44 @@ async def predict_image(request: Request, _user: User = Depends(get_current_user
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         return JSONResponse(status_code=400, content={"error": "Không đọc được ảnh. Hãy thử ảnh JPG hoặc PNG."})
 
-    infer = request.app.state.model.track if track else request.app.state.model.predict
-    options = {"imgsz": 1080, "conf": 0.2, "max_det": 1000, "verbose": False}
-    if track:
-        options.update(persist=True, tracker="bytetrack.yaml")
-    result = await run_in_threadpool(infer, image, **options)
-    prediction = result[0]
-    if prediction.boxes is None or len(prediction.boxes) == 0:
+    if not hasattr(request.app.state, "model"):
+        return JSONResponse(status_code=503, content={"error": "Chưa có model nhận diện. Admin cần upload và chọn model."})
+    session_id = session_id or str(uuid4())
+    detections = await run_in_threadpool(
+        detect, request.app.state.model, image, tracker_for(session_id) if track else None
+    )
+    # Ghi cả frame rỗng: thời lượng camera tính từ frame đầu tới frame cuối.
+    await run_in_threadpool(record_recognition, user.id, kind, session_id, detections)
+    if not detections:
         return {
             "found": False,
             "message": "Model không phát hiện vật thể với ngưỡng tin cậy hiện tại.",
             "image_size": [image.width, image.height],
             "detections": [],
         }
+    return {"found": True, "detections": detections, "image_size": [image.width, image.height]}
 
+
+def detect(model: YOLO, image: Image.Image, tracker: BYTETracker | None = None) -> list[dict]:
+    """Box gốc của detector, kèm track_id khi có tracker.
+
+    Mọi box đều được trả để vẽ đúng vị trí vật thể trong frame. track_id chỉ dùng để
+    đếm mỗi vật thể một lần: box chưa được tracker xác nhận (mới xuất hiện ở frame đầu,
+    hoặc độ tin cậy dưới ngưỡng tracker) vẫn hiện nhưng track_id là None.
+    """
+    prediction = model.predict(image, imgsz=1088, conf=0.2, max_det=1000, verbose=False)[0]
     boxes = prediction.boxes
+    if boxes is None:
+        return []
+    track_ids = [None] * len(boxes)
+    if tracker is not None:
+        # Frame rỗng cũng phải update để track cũ hết hạn.
+        # Mỗi dòng: x1, y1, x2, y2, track_id, score, cls, chỉ số detection gốc.
+        for row in tracker.update(boxes.cpu().numpy()):
+            track_ids[int(row[-1])] = int(row[4])
     confidences = boxes.conf.cpu().tolist()
     class_ids = boxes.cls.cpu().tolist()
     coordinates = boxes.xyxy.cpu().tolist()
-    track_ids = boxes.id.int().cpu().tolist() if track and boxes.id is not None else [None] * len(class_ids)
     detections = []
     for class_id, confidence, xyxy, track_id in zip(class_ids, confidences, coordinates, track_ids):
         class_name = prediction.names[int(class_id)]
@@ -172,26 +216,28 @@ async def predict_image(request: Request, _user: User = Depends(get_current_user
             "advice": advice,
         })
     detections.sort(key=lambda item: item["confidence"], reverse=True)
-    return {"found": True, "detections": detections, "image_size": [image.width, image.height]}
+    return detections
 
 
 # Video and live camera clients send extracted frames as image bytes. Every response
 # uses the same detection schema, including `box: [x1, y1, x2, y2]` in pixels.
+# `session` là uuid client sinh cho mỗi lượt phát video / lần bật camera, để admin
+# đếm được bao nhiêu video và bao nhiêu phút camera thay vì bao nhiêu frame.
 @app.post("/predict/image")
-async def predict_uploaded_image(request: Request, _user: User = Depends(get_current_user)):
-    return await predict_image(request, _user)
+async def predict_uploaded_image(request: Request, user: User = Depends(get_current_user)):
+    return await predict_image(request, user, kind="image")
 
 
 @app.post("/predict/video/frame")
-async def predict_video_frame(request: Request, _user: User = Depends(get_current_user)):
-    return await predict_image(request, _user, track=True)
+async def predict_video_frame(request: Request, session: UUID, user: User = Depends(get_current_user)):
+    return await predict_image(request, user, kind="video", session_id=str(session), track=True)
 
 
 @app.post("/predict/camera/frame")
-async def predict_camera_frame(request: Request, _user: User = Depends(get_current_user)):
-    return await predict_image(request, _user)
+async def predict_camera_frame(request: Request, session: UUID, user: User = Depends(get_current_user)):
+    return await predict_image(request, user, kind="camera", session_id=str(session))
 
 
 @app.post("/predict", include_in_schema=False)
-async def predict_legacy(request: Request, _user: User = Depends(get_current_user)):
-    return await predict_image(request, _user)
+async def predict_legacy(request: Request, user: User = Depends(get_current_user)):
+    return await predict_image(request, user, kind="image")

@@ -17,18 +17,8 @@ import {
   Toast,
 } from "./components.jsx";
 
-function waitForMedia(video, eventName) {
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      video.removeEventListener(eventName, onReady);
-      video.removeEventListener("error", onError);
-    };
-    const onReady = () => { cleanup(); resolve(); };
-    const onError = () => { cleanup(); reject(new Error("Không đọc được video này. Hãy chọn video định dạng phổ biến như MP4 hoặc WebM.")); };
-    video.addEventListener(eventName, onReady, { once: true });
-    video.addEventListener("error", onError, { once: true });
-  });
-}
+// crypto.randomUUID chỉ có trên HTTPS/localhost; getRandomValues chạy được cả qua http LAN.
+const newSessionId = () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 
 function App() {
   const videoRef = useRef(null);
@@ -36,6 +26,9 @@ function App() {
   const liveTimerRef = useRef(null);
   const fileRef = useRef(null);
   const videoFileRef = useRef(null);
+  const seenTracksRef = useRef(new Set());
+  // Mỗi lượt phát video / lần bật camera là một phiên để admin đếm video và phút camera.
+  const sessionRef = useRef(newSessionId());
   const [mode, setMode] = useState("image");
   const [streaming, setStreaming] = useState(false);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -44,7 +37,6 @@ function App() {
   const [videoUrl, setVideoUrl] = useState("");
   const [resultImageUrl, setResultImageUrl] = useState("");
   const [loading, setLoading] = useState(false);
-  const [videoProgress, setVideoProgress] = useState(null);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [counts, setCounts] = useState({ recycle: 0, non_recyclable: 0, organic: 0, other: 0 });
@@ -104,8 +96,8 @@ function App() {
     if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current;
   }, [streaming, mode]);
 
-  async function requestPrediction(image) {
-    const response = await fetch("/api/predict", {
+  async function requestPrediction(image, endpoint = "/api/predict/image") {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: image,
@@ -124,14 +116,36 @@ function App() {
     });
   }
 
-  async function captureFrame() {
-    const video = videoRef.current;
+  async function captureFrame(video) {
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+    // Thu nhỏ về cạnh dài 1088px (đúng imgsz của model): frame nhẹ hơn nên bbox ít trễ hơn.
+    // Box trả về theo toạ độ frame đã thu nhỏ, overlay scale theo image_size nên vẫn khớp.
+    const scale = Math.min(1, 1088 / Math.max(video.videoWidth, video.videoHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  }
+
+  // Khung hình camera và video đang phát: chỉ cập nhật bbox, không thay ảnh hiển thị.
+  async function detectFrame(video, endpoint) {
+    const frame = await captureFrame(video);
+    if (!frame) return;
+    try {
+      const data = await requestPrediction(frame, endpoint);
+      setResult(data);
+      // Video: mọi box đều được vẽ, nhưng chỉ đếm box có track_id và mỗi track_id một lần.
+      if (data.found) {
+        const tracked = endpoint.includes("/video/");
+        const fresh = data.detections.filter((detection) => !tracked || (detection.track_id != null && !seenTracksRef.current.has(detection.track_id)));
+        for (const detection of fresh) if (detection.track_id != null) seenTracksRef.current.add(detection.track_id);
+        recordDetections(fresh);
+      }
+      setError("");
+    } catch (requestError) {
+      setError(requestError.message || "Không kết nối được model. Hãy kiểm tra backend Docker.");
+    }
   }
 
   async function analyzeImage(image) {
@@ -176,6 +190,7 @@ function App() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
       streamRef.current = stream;
+      sessionRef.current = newSessionId();
       setResult(null);
       setResultImageUrl("");
       setError("");
@@ -184,8 +199,7 @@ function App() {
 
       const recognizeNextFrame = async () => {
         if (streamRef.current !== stream) return;
-        const frame = await captureFrame();
-        if (frame) await analyzeImage(frame);
+        await detectFrame(videoRef.current, `/api/predict/camera/frame?session=${sessionRef.current}`);
         if (streamRef.current === stream) liveTimerRef.current = window.setTimeout(recognizeNextFrame, 2200);
       };
       liveTimerRef.current = window.setTimeout(recognizeNextFrame, 900);
@@ -211,11 +225,13 @@ function App() {
     const file = event.target.files?.[0];
     if (!file) return;
     if (streamRef.current) stopCamera();
+    stopVideoDetection();
+    seenTracksRef.current.clear();
+    sessionRef.current = newSessionId();
     setSelectedVideo(file);
     setVideoUrl(URL.createObjectURL(file));
     setResult(null);
     setResultImageUrl("");
-    setVideoProgress(null);
     setError("");
     event.target.value = "";
   }
@@ -223,86 +239,48 @@ function App() {
   function changeMode(nextMode) {
     if (nextMode === mode) return;
     if (streamRef.current && nextMode !== "live") stopCamera();
+    if (mode === "video") stopVideoDetection();
     setMode(nextMode);
     setResult(null);
     setResultImageUrl("");
     setError("");
     setCameraError("");
-    setVideoProgress(null);
   }
 
-  async function analyzeVideo() {
-    if (!videoUrl || !selectedVideo) return;
-    setError("");
-    setResult(null);
-    setResultImageUrl("");
-    setLoading(true);
-    setVideoProgress({ current: 0, total: 0, percent: 0 });
-    let frameVideo;
-    try {
-      frameVideo = document.createElement("video");
-      frameVideo.preload = "auto";
-      frameVideo.muted = true;
-      frameVideo.playsInline = true;
-      const metadata = waitForMedia(frameVideo, "loadedmetadata");
-      frameVideo.src = videoUrl;
-      frameVideo.load();
-      await metadata;
-      if (!Number.isFinite(frameVideo.duration) || frameVideo.duration <= 0) throw new Error("Không xác định được thời lượng video.");
-
-      const frameCount = Math.min(8, Math.max(1, Math.ceil(frameVideo.duration / 3)));
-      const times = Array.from({ length: frameCount }, (_, index) => frameCount === 1
-        ? 0
-        : Math.min(frameVideo.duration - 0.05, (frameVideo.duration * index) / (frameCount - 1)));
-      const detections = [];
-      let lastResult = null;
-      let lastFrame = null;
-      setVideoProgress({ current: 0, total: frameCount, percent: 0 });
-
-      for (let index = 0; index < times.length; index += 1) {
-        const time = times[index];
-        if (index === 0 && frameVideo.readyState < 2) {
-          await waitForMedia(frameVideo, "loadeddata");
-        } else if (Math.abs(frameVideo.currentTime - time) > 0.01) {
-          const seeked = waitForMedia(frameVideo, "seeked");
-          frameVideo.currentTime = time;
-          await seeked;
-        }
-        const canvas = document.createElement("canvas");
-        canvas.width = frameVideo.videoWidth;
-        canvas.height = frameVideo.videoHeight;
-        if (!canvas.width || !canvas.height) throw new Error("Video không có khung hình hợp lệ.");
-        canvas.getContext("2d").drawImage(frameVideo, 0, 0);
-        const frame = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
-        if (!frame) throw new Error("Không thể trích xuất khung hình từ video.");
-
-        const data = await requestPrediction(frame);
-        lastResult = data;
-        lastFrame = frame;
-        if (data.found) detections.push(...data.detections);
-        setVideoProgress({ current: index + 1, total: frameCount, percent: Math.round(((index + 1) / frameCount) * 100) });
-      }
-
-      const finalResult = detections.length ? { ...lastResult, found: true, detections: detections.slice(-lastResult.detections.length) } : lastResult;
-      setResult(finalResult);
-      setResultImageUrl(lastFrame ? URL.createObjectURL(lastFrame) : "");
-      recordDetections(detections);
-      setToast(`Đã phân tích ${frameCount} khung hình, phát hiện ${detections.length} lượt.`);
-    } catch (analysisError) {
-      setError(analysisError.message || "Không thể phân tích video này.");
-    } finally {
-      if (frameVideo) {
-        frameVideo.pause();
-        frameVideo.removeAttribute("src");
-        frameVideo.load();
-      }
-      setLoading(false);
+  // ponytail: nhận diện tuần tự theo tốc độ model (không bám framerate video);
+  // giảm 150ms hoặc chuyển sang WebSocket nếu cần bbox mượt hơn.
+  function startVideoDetection() {
+    if (liveTimerRef.current) return;
+    if (videoRef.current?.currentTime === 0) {
+      seenTracksRef.current.clear();
+      sessionRef.current = newSessionId();
     }
+    const tick = async () => {
+      const video = videoRef.current;
+      if (!video || video.paused || video.ended) { stopVideoDetection(); return; }
+      await detectFrame(video, `/api/predict/video/frame?session=${sessionRef.current}`);
+      if (liveTimerRef.current === null) return;
+      const current = videoRef.current;
+      if (current && !current.paused && !current.ended) liveTimerRef.current = window.setTimeout(tick, 150);
+      else stopVideoDetection();
+    };
+    setStreaming(true);
+    liveTimerRef.current = window.setTimeout(tick, 0);
+  }
+
+  function stopVideoDetection() {
+    if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
+    liveTimerRef.current = null;
+    setStreaming(false);
   }
 
   function analyze() {
     if (mode === "image") return selectedFile ? analyzeImage(selectedFile) : undefined;
-    if (mode === "video") return analyzeVideo();
+    if (mode === "video") {
+      const video = videoRef.current;
+      if (video?.paused || video?.ended) video.play().catch(() => setError("Không phát được video này."));
+      else video?.pause();
+    }
     return undefined;
   }
 
@@ -329,13 +307,13 @@ function App() {
             <StatCard label="Độ tin cậy gần nhất" value={`${confidence}%`} foot="Theo kết quả vừa nhận diện" icon="spark" />
           </section>
           <section className="cards user-grid">
-            <RecognitionPanel mode={mode} onModeChange={changeMode} videoRef={videoRef} fileRef={fileRef} videoFileRef={videoFileRef} streaming={streaming} previewUrl={previewUrl} videoUrl={videoUrl} resultImageUrl={resultImageUrl} result={result} selectedFile={selectedFile} selectedVideo={selectedVideo} loading={loading} modeLocked={loading && mode === "video"} videoProgress={videoProgress} error={error} cameraError={cameraError} toggleCamera={toggleCamera} selectFile={selectFile} selectVideo={selectVideo} analyze={analyze} />
+            <RecognitionPanel mode={mode} onModeChange={changeMode} videoRef={videoRef} fileRef={fileRef} videoFileRef={videoFileRef} streaming={streaming} previewUrl={previewUrl} videoUrl={videoUrl} resultImageUrl={resultImageUrl} result={result} selectedFile={selectedFile} selectedVideo={selectedVideo} loading={loading} onVideoPlay={startVideoDetection} onVideoPause={stopVideoDetection} onVideoSeek={() => setResult(null)} error={error} cameraError={cameraError} toggleCamera={toggleCamera} selectFile={selectFile} selectVideo={selectVideo} analyze={analyze} />
             <div className="right-stack"><ResultCard best={best} result={result} loading={loading} confidence={confidence} /><SessionCard counts={counts} total={total} /></div>
           </section>
         </>}
       </main>
     </div>
-    <InferProgress loading={loading} streaming={streaming} mode={mode} videoProgress={videoProgress} />
+    <InferProgress loading={loading} streaming={streaming} mode={mode} />
     <Toast>{toast}</Toast>
   </div>;
 }

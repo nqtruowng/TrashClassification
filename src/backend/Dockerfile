@@ -4,7 +4,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
-    MODEL_PATH=/models/best.pt \
     YOLO_CONFIG_DIR=/tmp
 
 WORKDIR /app
@@ -14,9 +13,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+# Cache wheel của uv giữa các lần build: đổi uv.lock chỉ tải package mới,
+# không tải lại torch + thư viện CUDA (vài GB) như trước.
+RUN --mount=type=cache,target=/root/.cache/uv UV_LINK_MODE=copy \
+    uv sync --locked --no-dev --no-install-project
 
-RUN mkdir -p /tmp/Ultralytics /models/uploads
+RUN mkdir -p /tmp/Ultralytics
+COPY configs/eval-test.yaml ./configs/eval-test.yaml
 COPY src/backend/ ./src/backend/
 COPY src/training/evaluate.py ./src/training/evaluate.py
 

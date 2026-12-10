@@ -1,5 +1,6 @@
 """Đánh giá model YOLO trên tập test. Dùng bởi CLI và bởi background job của admin."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from ultralytics import YOLO
@@ -19,6 +20,7 @@ def evaluate(
     device: str = "cpu",
     project: Path | None = None,
     name: str | None = None,
+    on_batch: Callable[[int, int], None] | None = None,
 ) -> dict:
     """Chạy validation và trả về metric. Raise FileNotFoundError nếu thiếu file."""
     weights = Path(weights)
@@ -27,7 +29,11 @@ def evaluate(
         if not path.is_file():
             raise FileNotFoundError(f"Không tìm thấy {description}: {path}")
 
-    metrics = YOLO(str(weights)).val(
+    model = YOLO(str(weights))
+    if on_batch:
+        # (số batch đã xong, tổng số batch) sau mỗi batch validation.
+        model.add_callback("on_val_batch_end", lambda validator: on_batch(validator.batch_i + 1, len(validator.dataloader)))
+    metrics = model.val(
         data=str(data_yaml),
         split="test",
         imgsz=imgsz,

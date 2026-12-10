@@ -44,14 +44,13 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     admin_emails: AdminEmails = Field(default_factory=set)
 
-    # Inference
-    model_path: Path = ROOT / "model" / "11-11-2026-yolo26n" / "weights" / "best.pt"
+    # Inference: model đang dùng là model admin chọn (lưu trong DB), không cấu hình ở đây.
     max_image_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
 
     # Quản lý model (upload + đánh giá)
     model_upload_dir: Path = ROOT / "model" / "uploads"
     max_model_bytes: int = Field(default=512 * 1024 * 1024, gt=0)
-    eval_data_yaml: Path = ROOT / "processed-data" / "data.yaml"
+    eval_data_yaml: Path = ROOT / "configs" / "eval-test.yaml"
     eval_imgsz: int = Field(default=640, gt=0)
     eval_device: str = "cpu"
 

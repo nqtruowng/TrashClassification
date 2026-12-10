@@ -1,0 +1,11 @@
+# Tập test dùng để đánh giá model admin upload.
+# test/ là thư mục phẳng: ảnh và nhãn YOLO .txt cùng tên nằm cạnh nhau.
+# Đường dẫn tính từ thư mục chứa file này; docker-compose mount giữ nguyên bố cục configs/ + test/.
+# train/val bắt buộc với Ultralytics nhưng chỉ split=test được dùng.
+train: ../test
+val: ../test
+test: ../test
+names:
+  0: Biodegradable
+  1: recyclable
+  2: non_recyclable

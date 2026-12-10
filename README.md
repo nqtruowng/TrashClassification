@@ -34,12 +34,7 @@ docker compose up --build
 
 Mở frontend tại [http://localhost:8080](http://localhost:8080). Backend API chạy ở cổng 8000; kiểm tra trạng thái tại [http://localhost:8000/health](http://localhost:8000/health).
 
-Có thể chọn checkpoint khác bằng biến `MODEL_FILE`:
-
-```powershell
-$env:MODEL_FILE = ".\model\duong-dan\best.pt"
-docker compose up --build
-```
+Image không đóng gói sẵn model. Lần đầu chạy, đăng nhập bằng email trong `ADMIN_EMAILS`, vào Admin portal → "Model & đánh giá", upload file `.pt` rồi bấm "Dùng model này". Model upload được lưu trong volume `model_uploads`; trước khi có model, `/predict` trả 503. Thư mục `test/` (ảnh + nhãn YOLO cùng tên) được mount vào container để đánh giá model.
 
 ### Chạy frontend và backend riêng
 
@@ -71,7 +66,7 @@ API chính:
 | `POST` | `/auth/logout` | Xóa cookie phiên đăng nhập |
 | `POST` | `/predict` | Yêu cầu đăng nhập; nhận bytes ảnh dạng `application/octet-stream`, trả kết quả detection |
 
-Có thể đặt đường dẫn checkpoint qua biến môi trường `MODEL_PATH`. Kích thước ảnh mặc định tối đa 20 MiB; có thể thay đổi bằng `MAX_IMAGE_BYTES`.
+Kích thước ảnh mặc định tối đa 20 MiB; có thể thay đổi bằng `MAX_IMAGE_BYTES`.
 
 ## Dataset hiện tại
 
