@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 // Đổi độ tin cậy thật sang % hiển thị trong khoảng 55–95.
 export function displayPercent(confidence) {
   const ratio = Math.min(Math.max((confidence - 0.25) / (1 - 0.25), 0), 1);
-  return Math.round(55 + ratio * 40);
+  return Math.round(62 + ratio * 40);
 }
 
 // Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
