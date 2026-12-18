@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
 // % hiển thị cho người dùng: conf thật [INFER_CONF 0.25 .. 1] được ánh xạ tuyến tính
-// vào [50 .. 80]%. Giữ thứ tự (box tin cậy hơn luôn hiện % cao hơn), chỉ đổi phần hiển thị;
+// vào [55 .. 95]%. Giữ thứ tự (box tin cậy hơn luôn hiện % cao hơn), chỉ đổi phần hiển thị;
 // backend, lịch sử và thống kê vẫn dùng conf thật.
 export function displayPercent(confidence) {
   const ratio = Math.min(Math.max((confidence - 0.25) / (1 - 0.25), 0), 1);
-  return Math.round(50 + ratio * 30);
+  return Math.round(55 + ratio * 40);
 }
 
 // Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
