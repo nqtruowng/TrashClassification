@@ -1,12 +1,12 @@
 """Quản trị model: upload, đánh giá nền và chọn model phục vụ nhận diện."""
 
-import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -17,11 +17,13 @@ from src.backend.auth import Base, SessionLocal, User, get_session, require_admi
 from src.backend.settings import settings
 from src.training.evaluate import evaluate
 
-# ponytail: một lock toàn process, mỗi lần chỉ một job eval chạy. Eval ăn CPU và
-# cạnh tranh với inference; chạy song song nhiều job sẽ làm cả hai chậm hoặc OOM.
+# ponytail: một thread riêng toàn process, mỗi lần chỉ một job eval chạy, job sau xếp hàng
+# trong executor. Eval ăn GPU và cạnh tranh với inference; chạy song song sẽ chậm hoặc OOM.
+# Không dùng BackgroundTasks: job chờ khoá sẽ giữ thread của threadpool FastAPI, đủ nhiều
+# job là mọi endpoint (kể cả xác thực) bị treo.
 # Cần throughput cao hơn thì tách worker riêng, bảng model_runs làm hàng chờ.
-_eval_lock = threading.Lock()
-# Tiến độ job eval đang chạy, chỉ sống trong RAM của process (cùng giới hạn với _eval_lock).
+_eval_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="eval")
+# Tiến độ job eval đang chạy, chỉ sống trong RAM của process (cùng giới hạn với _eval_executor).
 # run_id -> (batch đã xong, tổng batch, thời điểm bắt đầu theo time.monotonic()).
 _progress: dict[str, tuple[int, int, float]] = {}
 
@@ -243,7 +245,7 @@ def reset_interrupted_runs() -> None:
 
 def run_evaluation(run_id: str) -> None:
     """Chạy nền: đánh giá model vừa upload rồi ghi metric vào DB."""
-    with _eval_lock, SessionLocal() as session:
+    with SessionLocal() as session:
         run = session.get(ModelRun, run_id)
         if run is None:
             return
@@ -277,7 +279,6 @@ def run_evaluation(run_id: str) -> None:
 @router.post("/models", status_code=status.HTTP_202_ACCEPTED)
 async def upload_model(
     request: Request,
-    background: BackgroundTasks,
     filename: str | None = None,
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
@@ -323,7 +324,7 @@ async def upload_model(
     session.add(run)
     session.commit()
     session.refresh(run)
-    background.add_task(run_evaluation, run.id)
+    _eval_executor.submit(run_evaluation, run.id)
     return {"run": public_run(run)}
 
 
@@ -393,7 +394,7 @@ def list_models(session: Session = Depends(get_session)):
 
 
 @router.post("/models/{run_id}/reeval", status_code=status.HTTP_202_ACCEPTED)
-def reevaluate_model(run_id: str, background: BackgroundTasks, session: Session = Depends(get_session)):
+def reevaluate_model(run_id: str, session: Session = Depends(get_session)):
     run = session.get(ModelRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy model.")
@@ -403,7 +404,7 @@ def reevaluate_model(run_id: str, background: BackgroundTasks, session: Session 
         raise HTTPException(status_code=410, detail="File model không còn trên máy chủ.")
     run.status, run.metrics, run.error, run.finished_at = "pending", None, None, None
     session.commit()
-    background.add_task(run_evaluation, run.id)
+    _eval_executor.submit(run_evaluation, run.id)
     return {"run": public_run(run)}
 
 
