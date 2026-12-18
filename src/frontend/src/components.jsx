@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 
+// Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
+// đổi thành thông báo dễ hiểu thay vì lỗi "Unexpected token '<'".
+export async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    const message = response.status === 502 || response.status === 503
+      ? "Máy chủ đang khởi động lại, thử lại sau ít giây."
+      : `Máy chủ trả về lỗi HTTP ${response.status}.`;
+    return { detail: message, error: message };
+  }
+}
+
 const iconPaths = {
   leaf: <><path d="M20.5 3.5C12 3.5 5 5.6 5 12.3a5.1 5.1 0 0 0 5.2 5.2c6.7 0 8.8-7 8.8-15.5Z" /><path d="M3 21c2.7-5.4 6.5-8.9 11.6-11.5" /></>,
   camera: <><path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" /><circle cx="12" cy="13" r="3.5" /></>,
@@ -74,7 +87,7 @@ export function AuthPage({ onAuthenticated }) {
         credentials: "same-origin",
         body: JSON.stringify({ email, password }),
       });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) {
         const detail = typeof data.detail === "string" ? data.detail : "Thông tin chưa hợp lệ. Hãy kiểm tra email và mật khẩu.";
         throw new Error(data.error || detail);
@@ -322,7 +335,7 @@ function useModelRuns() {
   async function load() {
     try {
       const response = await fetch("/api/admin/models", { credentials: "same-origin" });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) throw new Error(data.detail || "Không đọc được danh sách model.");
       setRuns(data.runs);
     } catch (loadError) {
@@ -385,7 +398,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
     setBusy(label);
     try {
       const response = await fetch(path, { method: "POST", credentials: "same-origin", ...options });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) throw new Error(data.detail || "Yêu cầu không thành công.");
       await load();
     } catch (sendError) {
@@ -486,7 +499,7 @@ function useAdminData(path) {
     setError("");
     fetch(path, { credentials: "same-origin" })
       .then(async (response) => {
-        const body = await response.json();
+        const body = await readJson(response);
         if (!response.ok) throw new Error(body.detail || "Không tải được dữ liệu.");
         if (active) setData(body);
       })

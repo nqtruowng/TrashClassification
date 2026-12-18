@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 for key in (
     "ENVIRONMENT", "ADMIN_EMAILS", "AUTH_COOKIE_SECURE", "JWT_ACCESS_TOKEN_MINUTES",
     "DATABASE_URL", "MAX_IMAGE_BYTES", "MODEL_UPLOAD_DIR",
-    "MAX_MODEL_BYTES", "EVAL_DATA_YAML", "EVAL_IMGSZ", "EVAL_DEVICE",
+    "MAX_MODEL_BYTES", "EVAL_DATA_YAML", "EVAL_IMGSZ", "DEVICE", "INFER_CONF", "EVAL_CONF",
 ):
     os.environ.pop(key, None)
 os.environ["JWT_SECRET_KEY"] = "s" * 32
@@ -33,7 +33,7 @@ from pydantic import ValidationError  # noqa: E402
 from sqlalchemy import update  # noqa: E402
 
 from src.backend.admin import (  # noqa: E402
-    ModelRun, Recognition, _progress, eval_progress, list_recognitions, overview, record_recognition, safe_model_filename, summarize,
+    ModelRun, Recognition, _progress, eval_progress, free_storage_key, list_recognitions, overview, record_recognition, safe_model_filename, summarize,
     user_stats, weights_path,
 )
 from src.backend.auth import Base, SessionLocal, User, engine  # noqa: E402
@@ -105,14 +105,18 @@ def check_settings_from_env() -> None:
         JWT_ACCESS_TOKEN_MINUTES="45",
         MAX_MODEL_BYTES="1024",
         MODEL_UPLOAD_DIR="/tmp/uploads",
-        EVAL_DEVICE="0",
+        DEVICE="cpu",
+        INFER_CONF="0.3",
+        EVAL_CONF="0.6",
     )
     assert config.environment == "cloud"
     assert config.auth_cookie_secure is True
     assert config.jwt_access_token_minutes == 45
     assert config.max_model_bytes == 1024
     assert config.model_upload_dir == Path("/tmp/uploads")
-    assert config.eval_device == "0"
+    assert config.device == "cpu"
+    assert (config.infer_conf, config.eval_conf) == (0.3, 0.6)
+    assert (build().infer_conf, build().eval_conf) == (0.25, 0.5)
 
     try:
         from_env(ENVIRONMENT="cloud", AUTH_COOKIE_SECURE="false")
@@ -147,6 +151,30 @@ def check_weights_path() -> None:
     assert path.parent == settings.model_upload_dir.resolve(), path
     assert path.name == "deadbeef.pt", path.name
     print("ok  weights_path: không thoát khỏi MODEL_UPLOAD_DIR")
+
+
+def check_free_storage_key() -> None:
+    import tempfile
+
+    class FakeSession:  # storage_key đã có trong DB = {"db.pt"}
+        def scalar(self, stmt):
+            return "id" if "db.pt" in stmt.compile().params.values() else None
+
+    original = settings.model_upload_dir
+    with tempfile.TemporaryDirectory() as tmp:
+        settings.model_upload_dir = Path(tmp)
+        try:
+            (Path(tmp) / "best.pt").write_bytes(b"x")
+            (Path(tmp) / "best-1.pt").write_bytes(b"x")
+            session = FakeSession()
+            assert free_storage_key("new.pt", session) == "new.pt"
+            # Trùng file có sẵn trong models/: không ghi đè, thêm hậu tố.
+            assert free_storage_key("best.pt", session) == "best-2.pt"
+            # Trùng storage_key trong DB dù file đã bị xoá khỏi đĩa.
+            assert free_storage_key("db.pt", session) == "db-1.pt"
+        finally:
+            settings.model_upload_dir = original
+    print("ok  storage_key: giữ tên gốc, trùng thì thêm -1, -2")
 
 
 def check_recognitions() -> None:
@@ -226,6 +254,7 @@ if __name__ == "__main__":
     check_settings_from_env()
     check_upload_filename()
     check_weights_path()
+    check_free_storage_key()
     check_eval_progress()
     check_recognitions()
     print("Tất cả check đều pass.")

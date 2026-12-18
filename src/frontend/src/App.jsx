@@ -9,6 +9,7 @@ import {
   Icon,
   InferProgress,
   PageHeading,
+  readJson,
   RecognitionPanel,
   ResultCard,
   SessionCard,
@@ -102,7 +103,7 @@ function App() {
       headers: { "Content-Type": "application/octet-stream" },
       body: image,
     });
-    const data = await response.json();
+    const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || "Không thể chạy nhận diện.");
     return data;
   }

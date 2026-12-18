@@ -203,10 +203,25 @@ def safe_model_filename(raw: str | None) -> str:
     return name
 
 
+def free_storage_key(name: str, session: Session) -> str:
+    """Giữ tên gốc; trùng file trên đĩa hoặc bản ghi trong DB thì thêm -1, -2, ...
+
+    models/ còn chứa file admin tự để sẵn, nên không bao giờ được ghi đè file đã có.
+    """
+    stem, suffix = Path(name).stem, Path(name).suffix
+    key, i = name, 0
+    while (settings.model_upload_dir / key).exists() or session.scalar(
+        select(ModelRun.id).where(ModelRun.storage_key == key)
+    ):
+        i += 1
+        key = f"{stem}-{i}{suffix}"
+    return key
+
+
 def active_model(session: Session) -> tuple[Path, str] | None:
     """(đường dẫn weights, tên hiển thị) của model đang được chọn, nếu file còn.
 
-    Trả cả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key dạng uuid.
+    Trả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key (có thể có hậu tố -1, -2).
     """
     run = session.scalar(select(ModelRun).where(ModelRun.is_active.is_(True)))
     if run is None:
@@ -241,7 +256,8 @@ def run_evaluation(run_id: str) -> None:
                 weights_path(run),
                 settings.eval_data_yaml,
                 imgsz=settings.eval_imgsz,
-                device=settings.eval_device,
+                device=settings.device,
+                conf=settings.eval_conf,
                 project=settings.model_upload_dir / "evaluation",
                 name=run.id,
                 on_batch=lambda done, total: _progress.__setitem__(run_id, (done, total, started)),
@@ -273,12 +289,15 @@ async def upload_model(
     """
     name = safe_model_filename(filename)
     settings.model_upload_dir.mkdir(parents=True, exist_ok=True)
-    storage_key = f"{uuid4().hex}.pt"
+    storage_key = free_storage_key(name, session)
     target = settings.model_upload_dir / storage_key
 
+    # Mở "xb" ngoài try: nếu file vừa xuất hiện (upload song song cùng tên) thì lỗi,
+    # không ghi đè và cũng không để nhánh except bên dưới xoá mất file của người khác.
+    destination = target.open("xb")
     size = 0
     try:
-        with target.open("wb") as destination:
+        with destination:
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > settings.max_model_bytes:
