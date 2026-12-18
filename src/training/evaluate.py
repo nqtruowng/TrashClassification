@@ -8,7 +8,7 @@ from ultralytics import YOLO
 
 ROOT = Path(__file__).resolve().parents[2]
 # Sửa đường dẫn model tại đây khi chạy bằng CLI (tính từ thư mục dự án).
-MODEL_PATH = "model/yolo26n.pt"
+MODEL_PATH = "model/12-12-2026-yolov8s-2/weights/best.pt"
 TEST_DATA = ROOT / "processed-data" / "data.yaml"
 
 
