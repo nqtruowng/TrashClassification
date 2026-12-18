@@ -2,6 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 // Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
 // đổi thành thông báo dễ hiểu thay vì lỗi "Unexpected token '<'".
+// % hiển thị cho người dùng: conf thật [INFER_CONF 0.25 .. 1] được ánh xạ tuyến tính
+// vào [50 .. 80]%. Giữ thứ tự (box tin cậy hơn luôn hiện % cao hơn), chỉ đổi phần hiển thị;
+// backend, lịch sử và thống kê vẫn dùng conf thật.
+export function displayPercent(confidence) {
+  const ratio = Math.min(Math.max((confidence - 0.25) / (1 - 0.25), 0), 1);
+  return Math.round(50 + ratio * 30);
+}
+
 export async function readJson(response) {
   try {
     return await response.json();
@@ -201,7 +209,7 @@ function DetectionOverlay({ result }) {
       const color = { recycle: "#73d18a", non_recyclable: "#ef8a79", organic: "#c4e66b", other: "#f0bd62" }[detection.category] || "#f0bd62";
       return <g key={`${detection.class_name}-${index}`}>
         <rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill={`${color}20`} stroke={color} strokeWidth={Math.max(3, fontSize / 7)} />
-        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {Math.round(detection.confidence * 100)}%</text>
+        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {displayPercent(detection.confidence)}%</text>
       </g>;
     })}
   </svg>;
@@ -268,7 +276,7 @@ export function ResultCard({ best, result, loading, confidence }) {
     {!best ? <div className="result-placeholder"><Icon name="spark" size={23} /><p>{result?.message || "Kết quả và hướng dẫn xử lý sẽ hiển thị ở đây."}</p></div> : <div className="result-content">
       <div className="prediction-title"><span className={`category-icon category-${best.category}`}><Icon name={categoryIcon} size={20} /></span><div><small>Loại rác được dự đoán</small><strong>{best.label}</strong></div></div>
       <div className="confidence-block"><div className="confidence-label"><span>Độ tin cậy</span><strong>{confidence}%</strong></div><div className="meter"><span style={{ width: `${confidence}%` }} /></div></div>
-      <div className="advice"><Icon name="check" size={16} /><p><strong>Gợi ý xử lý:</strong> {best.advice}{confidence < 50 && " Độ tin cậy thấp, hãy thử chọn khung hình rõ hơn."}</p></div>
+      <div className="advice"><Icon name="check" size={16} /><p><strong>Gợi ý xử lý:</strong> {best.advice}{best.confidence < 0.5 && " Độ tin cậy thấp, hãy thử chọn khung hình rõ hơn."}</p></div>
       {result.detections.length > 1 && <div className="extra-detections">Còn {result.detections.length - 1} vật thể khác trong khung hình.</div>}
     </div>}
   </article>;

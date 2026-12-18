@@ -9,6 +9,7 @@ import {
   Icon,
   InferProgress,
   PageHeading,
+  displayPercent,
   readJson,
   RecognitionPanel,
   ResultCard,
@@ -287,7 +288,7 @@ function App() {
 
   const best = result?.found ? result.detections[0] : null;
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const confidence = best ? Math.round(best.confidence * 100) : 0;
+  const confidence = best ? displayPercent(best.confidence) : 0;
   const recycleRate = total ? Math.round((counts.recycle / total) * 100) : 0;
   const today = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 

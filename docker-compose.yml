@@ -30,6 +30,9 @@ services:
       - ./test:/app/test:ro                # tập test (ảnh + nhãn YOLO) để đánh giá model
     ports:
       - "8000:8000"
+    # DataLoader của Ultralytics chuyền batch ảnh qua /dev/shm; mặc định Docker chỉ 64MB
+    # nên đánh giá model báo "unable to allocate shared memory" và chạy rất chậm.
+    shm_size: "2gb"
     # Cần NVIDIA driver + nvidia-container-toolkit trên máy host.
     deploy:
       resources:
