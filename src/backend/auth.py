@@ -1,5 +1,6 @@
 """JWT cookie authentication and PostgreSQL user storage."""
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import uuid4
@@ -7,7 +8,7 @@ from uuid import uuid4
 import jwt
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from pwdlib import PasswordHash
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import DateTime, String, create_engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -38,14 +39,36 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+# Trường `email` (API và cột DB) giữ tên cũ nhưng giờ là tên tài khoản: user thường đăng ký
+# bằng tên đăng nhập, admin vẫn dùng email trong ADMIN_EMAILS.
+# Đăng nhập không kiểm tra định dạng để admin và tài khoản tạo trước đây vẫn vào được;
+# quy tắc định dạng chỉ áp khi đăng ký (registration_error).
 class Credentials(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    email: str = Field(min_length=1, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
 
     @field_validator("email")
     @classmethod
-    def normalize_email(cls, value: EmailStr) -> str:
-        return str(value).strip().lower()
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+USERNAME_PATTERN = re.compile(r"[a-z0-9]{4,}")  # đã chuyển chữ thường ở normalize_email
+
+
+def registration_error(credentials: Credentials) -> str | None:
+    """Lý do từ chối đăng ký, hoặc None nếu hợp lệ."""
+    password = credentials.password
+    if role_for(credentials.email) == "admin":
+        # Tài khoản admin không đổi: email trong ADMIN_EMAILS, mật khẩu ít nhất 8 ký tự.
+        return None if len(password) >= 8 else "Mật khẩu admin cần ít nhất 8 ký tự."
+    if not USERNAME_PATTERN.fullmatch(credentials.email):
+        return "Tài khoản cần trên 3 ký tự, chỉ gồm chữ cái và số (không dấu, không ký tự đặc biệt)."
+    if re.search(r"\s", password):
+        return "Mật khẩu không được chứa dấu cách."
+    if len(password) < 6 or not all(re.search(rule, password) for rule in ("[a-z]", "[A-Z]", "[0-9]")):
+        return "Mật khẩu cần trên 5 ký tự, có chữ hoa, chữ thường và số."
+    return None
 
 
 def get_session():
@@ -104,6 +127,8 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 
 def register_user(session: Session, credentials: Credentials) -> User:
+    if error := registration_error(credentials):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error)
     user = User(
         email=str(credentials.email),
         password_hash=password_hash.hash(credentials.password),
@@ -114,7 +139,7 @@ def register_user(session: Session, credentials: Credentials) -> User:
         session.commit()
     except IntegrityError:
         session.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email này đã được đăng ký.") from None
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tài khoản này đã được đăng ký.") from None
     session.refresh(user)
     return user
 
@@ -122,7 +147,7 @@ def register_user(session: Session, credentials: Credentials) -> User:
 def authenticate_user(session: Session, credentials: Credentials) -> User:
     user = session.scalar(select(User).where(User.email == str(credentials.email)))
     if not user or not password_hash.verify(credentials.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email hoặc mật khẩu không chính xác.")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản hoặc mật khẩu không chính xác.")
     return user
 
 

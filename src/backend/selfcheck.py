@@ -36,7 +36,7 @@ from src.backend.admin import (  # noqa: E402
     ModelRun, Recognition, _progress, eval_progress, free_storage_key, list_recognitions, overview, record_recognition, safe_model_filename, summarize,
     user_stats, weights_path,
 )
-from src.backend.auth import Base, SessionLocal, User, engine  # noqa: E402
+from src.backend.auth import Base, Credentials, SessionLocal, User, engine, registration_error  # noqa: E402
 from src.backend.settings import Settings, settings  # noqa: E402
 
 SECRET = "k" * 32
@@ -249,7 +249,30 @@ def check_eval_progress() -> None:
     print("ok  eval_progress: phần trăm, thời gian đã chạy, ETA")
 
 
+def check_registration_rules() -> None:
+    def ok(account: str, password: str) -> bool:
+        return registration_error(Credentials(email=account, password=password)) is None
+
+    assert ok("abcd", "Abc123") and ok("Truong99", "xY9abc")
+    assert not ok("abc", "Abc123"), "tài khoản phải trên 3 ký tự"
+    for bad in ("ab_cd", "ab cd", "abc.d", "user@mail.com", "trường"):
+        assert not ok(bad, "Abc123"), bad
+    for bad in ("Abc12", "abc123", "ABC123", "Abcdef", "Abc 123", " Abc123", "Abc123\t"):
+        assert not ok("abcd", bad), bad
+
+    # Admin (ADMIN_EMAILS) vẫn đăng ký bằng email, mật khẩu cũ >= 8 ký tự, không cần hoa/thường/số.
+    original = settings.admin_emails
+    settings.admin_emails = {"admin@x.com"}
+    try:
+        assert ok("Admin@X.com", "password") and not ok("admin@x.com", "short")
+        assert not ok("other@x.com", "Abc123"), "email không phải admin bị từ chối"
+    finally:
+        settings.admin_emails = original
+    print("ok  đăng ký: tài khoản thường theo quy tắc mới, admin giữ quy tắc cũ")
+
+
 if __name__ == "__main__":
+    check_registration_rules()
     check_settings()
     check_settings_from_env()
     check_upload_filename()
