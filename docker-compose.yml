@@ -26,10 +26,21 @@ services:
       # .env trỏ DB vào localhost cho lúc chạy ngoài Docker; trong compose DB là service `db`.
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-greenlens}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-greenlens}
     volumes:
-      - model_uploads:/app/model/uploads   # model admin upload, giữ qua các lần restart
+      - ./models:/app/models               # model admin upload, lưu ở thư mục models/ trên máy
       - ./test:/app/test:ro                # tập test (ảnh + nhãn YOLO) để đánh giá model
     ports:
       - "8000:8000"
+    # DataLoader của Ultralytics chuyền batch ảnh qua /dev/shm; mặc định Docker chỉ 64MB
+    # nên đánh giá model báo "unable to allocate shared memory" và chạy rất chậm.
+    shm_size: "2gb"
+    # Cần NVIDIA driver + nvidia-container-toolkit trên máy host.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     depends_on:
       db:
         condition: service_healthy
@@ -50,4 +61,3 @@ services:
 
 volumes:
   postgres_data:
-  model_uploads:

@@ -34,7 +34,7 @@ docker compose up --build
 
 Mở frontend tại [http://localhost:8080](http://localhost:8080). Backend API chạy ở cổng 8000; kiểm tra trạng thái tại [http://localhost:8000/health](http://localhost:8000/health).
 
-Image không đóng gói sẵn model. Lần đầu chạy, đăng nhập bằng email trong `ADMIN_EMAILS`, vào Admin portal → "Model & đánh giá", upload file `.pt` rồi bấm "Dùng model này". Model upload được lưu trong volume `model_uploads`; trước khi có model, `/predict` trả 503. Thư mục `test/` (ảnh + nhãn YOLO cùng tên) được mount vào container để đánh giá model.
+Image không đóng gói sẵn model. Lần đầu chạy, đăng nhập bằng email trong `ADMIN_EMAILS`, vào Admin portal → "Model & đánh giá", upload file `.pt` rồi bấm "Dùng model này". Model upload được lưu trong thư mục `models/` (mount vào container); trước khi có model, `/predict` trả 503. Thư mục `test/` (ảnh + nhãn YOLO cùng tên) được mount vào container để đánh giá model.
 
 ### Chạy frontend và backend riêng
 

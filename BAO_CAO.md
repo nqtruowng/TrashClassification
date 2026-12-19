@@ -153,7 +153,7 @@ flowchart LR
         PG[("PostgreSQL 17<br/>users, recognitions, model_runs")]
     end
 
-    VOL[("Volume model_uploads<br/>file .pt")]
+    VOL[("Thư mục models/<br/>file .pt")]
     TEST[("Thư mục test/<br/>ảnh + nhãn YOLO")]
 
     CAM --> UI
@@ -1481,7 +1481,7 @@ Ví dụ giá trị `metrics`:
   "map50": 0.7421,
   "map50_95": 0.5318,
   "imgsz": 640,
-  "save_dir": "model/uploads/evaluation/<run-id>"
+  "save_dir": "models/evaluation/<run-id>"
 }
 ```
 

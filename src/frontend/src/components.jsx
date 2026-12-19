@@ -1,5 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 
+// % hiển thị cho người dùng: conf thật [INFER_CONF 0.25 .. 1] được ánh xạ tuyến tính
+// vào [55 .. 95]%. Giữ thứ tự (box tin cậy hơn luôn hiện % cao hơn), chỉ đổi phần hiển thị;
+// backend, lịch sử và thống kê vẫn dùng conf thật.
+export function displayPercent(confidence) {
+  const ratio = Math.min(Math.max((confidence - 0.25) / (1 - 0.25), 0), 1);
+  return Math.round(55 + ratio * 40);
+}
+
+// Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
+// đổi thành thông báo dễ hiểu thay vì lỗi "Unexpected token '<'".
+export async function readJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    const message = response.status === 502 || response.status === 503
+      ? "Máy chủ đang khởi động lại, thử lại sau ít giây."
+      : `Máy chủ trả về lỗi HTTP ${response.status}.`;
+    return { detail: message, error: message };
+  }
+}
+
 const iconPaths = {
   leaf: <><path d="M20.5 3.5C12 3.5 5 5.6 5 12.3a5.1 5.1 0 0 0 5.2 5.2c6.7 0 8.8-7 8.8-15.5Z" /><path d="M3 21c2.7-5.4 6.5-8.9 11.6-11.5" /></>,
   camera: <><path d="M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" /><circle cx="12" cy="13" r="3.5" /></>,
@@ -14,6 +35,7 @@ const iconPaths = {
   other: <><path d="M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5" /></>,
   spark: <><path d="m12 3 1.5 6.5L20 11l-6.5 1.5L12 19l-1.5-6.5L4 11l6.5-1.5L12 3Z" /><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  pause: <path d="M9 5v14M15 5v14" />,
   check: <path d="m5 12 4 4L19 6" />,
   grid: <><rect x="3" y="3" width="8" height="8" rx="2" /><rect x="13" y="3" width="8" height="5" rx="2" /><rect x="13" y="10" width="8" height="11" rx="2" /><rect x="3" y="13" width="8" height="8" rx="2" /></>,
   book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z" /><path d="M4 5.5v16M8 7h8m-8 4h8" /></>,
@@ -24,22 +46,24 @@ export function Icon({ name, size = 18, className = "" }) {
 }
 
 export function Brand() {
-  return <a className="brand" href="#recognition" aria-label="GreenLens trang nhận diện"><span className="brand-mark"><Icon name="leaf" size={19} /></span><span>Green<em>Lens</em></span></a>;
+  return <a className="brand" href="#dashboard" aria-label="GreenLens – trang tổng quan"><span className="brand-mark"><Icon name="leaf" size={19} /></span><span>Green<em>Lens</em></span></a>;
 }
 
+// Trang của user: [id trong hash URL, nhãn, icon].
+export const USER_PAGES = [
+  ["dashboard", "Tổng quan", "grid"],
+  ["recognition", "AI nhận diện", "scan"],
+  ["history", "Lịch sử phiên", "calendar"],
+  ["guide", "Cẩm nang tái chế", "book"],
+];
+
 export function Sidebar({ page, onNavigate }) {
-  const links = [
-    ["dashboard", "\u0054\u1ed5ng quan", "grid"],
-    ["recognition", "AI nh\u1eadn di\u1ec7n", "scan"],
-    ["history", "L\u1ecbch s\u1eed phi\u00ean", "calendar"],
-    ["guide", "C\u1ea9m nang t\u00e1i ch\u1ebf", "book"],
-  ];
   return <aside className="sidebar">
     <Brand />
     <div className="workspace-label">USER WORKSPACE<strong>Trash classification</strong></div>
     <p className="nav-caption">WORKSPACE</p>
-    <nav className="side-nav" aria-label="\u0110i\u1ec1u h\u01b0\u1edbng ch\u00ednh">
-      {links.map(([id, label, icon]) => <a key={id} href={`#${id}`} onClick={(event) => onNavigate(event, id)} className={`side-nav-item ${page === id ? "is-selected" : ""}`} aria-current={page === id ? "page" : undefined}><Icon name={icon} />{label}</a>)}
+    <nav className="side-nav" aria-label="Điều hướng chính">
+      {USER_PAGES.map(([id, label, icon]) => <a key={id} href={`#${id}`} onClick={(event) => onNavigate(event, id)} className={`side-nav-item ${page === id ? "is-selected" : ""}`} aria-current={page === id ? "page" : undefined}><Icon name={icon} />{label}</a>)}
     </nav>
     <div className="sidebar-note"><strong>Phiên hiện tại</strong><small>Số liệu nhận diện được tính trong phiên này.</small></div>
     <div className="sidebar-status"><i /><span><strong>Model sẵn sàng</strong><small>YOLO26n · chạy cục bộ</small></span></div>
@@ -47,8 +71,8 @@ export function Sidebar({ page, onNavigate }) {
 }
 
 export function AppHeader({ page, user, onLogout, onAdmin }) {
-  const labels = { dashboard: "T\u1ed5ng quan", recognition: "AI nh\u1eadn di\u1ec7n", history: "L\u1ecbch s\u1eed phi\u00ean", guide: "C\u1ea9m nang t\u00e1i ch\u1ebf" };
-  return <header className="topbar"><div className="breadcrumb">User workspace <span>/</span> <b>{labels[page] || labels.dashboard}</b></div><div className="topbar-right"><span className="model-status"><i /> Đang hoạt động</span><span className="account-email">{user.email}</span>{user.role === "admin" && <button className="logout-button" type="button" onClick={onAdmin}>Admin portal</button>}<button className="logout-button" type="button" onClick={onLogout}>Đăng xuất</button></div></header>;
+  const label = USER_PAGES.find(([id]) => id === page)?.[1] || USER_PAGES[0][1];
+  return <header className="topbar"><div className="breadcrumb">User workspace <span>/</span> <b>{label}</b></div><div className="topbar-right"><span className="model-status"><i /> Đang hoạt động</span><span className="account-email">{user.email}</span>{user.role === "admin" && <button className="logout-button" type="button" onClick={onAdmin}>Trang Admin</button>}<button className="logout-button" type="button" onClick={onLogout}>Đăng xuất</button></div></header>;
 }
 
 export function AuthPage({ onAuthenticated }) {
@@ -74,9 +98,9 @@ export function AuthPage({ onAuthenticated }) {
         credentials: "same-origin",
         body: JSON.stringify({ email, password }),
       });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) {
-        const detail = typeof data.detail === "string" ? data.detail : "Thông tin chưa hợp lệ. Hãy kiểm tra email và mật khẩu.";
+        const detail = typeof data.detail === "string" ? data.detail : "Thông tin chưa hợp lệ. Hãy kiểm tra tài khoản và mật khẩu.";
         throw new Error(data.error || detail);
       }
       onAuthenticated(data.user);
@@ -89,23 +113,27 @@ export function AuthPage({ onAuthenticated }) {
 
   return <main className="auth-page">
     <section className="auth-card">
-      <Brand />
       <p className="eyebrow">KHÔNG GIAN CỦA BẠN</p>
       <h1>{isRegister ? "Tạo tài khoản" : "Chào mừng trở lại"}</h1>
       <p className="auth-description">{isRegister ? "Tạo tài khoản để bắt đầu sử dụng trợ lý phân loại rác." : "Đăng nhập để tiếp tục sử dụng GreenLens."}</p>
       <form className="auth-form" onSubmit={submit}>
         <label htmlFor="auth-email">Tài khoản</label>
-        <input id="auth-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
+        <input id="auth-email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={254} placeholder={isRegister ? "Chữ cái và số, trên 3 ký tự" : "Tên tài khoản"} value={email} onChange={(event) => setEmail(event.target.value)} />
         <label htmlFor="auth-password">Mật khẩu</label>
-        <input id="auth-password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} required minLength={8} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Ít nhất 8 ký tự" />
-        {isRegister && <><label htmlFor="auth-confirm-password">Nhập lại mật khẩu</label><input id="auth-confirm-password" type="password" autoComplete="new-password" required minLength={8} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Nhập lại mật khẩu" /></>}
+        <input id="auth-password" type="password" autoComplete={isRegister ? "new-password" : "current-password"} required maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isRegister ? "Trên 5 ký tự, có chữ hoa, chữ thường và số" : "Mật khẩu"} />
+        {isRegister && <><label htmlFor="auth-confirm-password">Nhập lại mật khẩu</label><input id="auth-confirm-password" type="password" autoComplete="new-password" required maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Nhập lại mật khẩu" /></>}
+        {isRegister && <ul className="auth-rules" aria-label="Yêu cầu khi đăng ký">
+          <li>Tài khoản: trên 3 ký tự, chỉ gồm chữ cái không dấu và số.</li>
+          <li>Mật khẩu: trên 5 ký tự, có chữ hoa, chữ thường và số.</li>
+          <li>Tài khoản và mật khẩu không được chứa dấu cách.</li>
+        </ul>}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="button button-green auth-submit" type="submit" disabled={loading}>{loading ? "Đang xử lý…" : isRegister ? "Tạo tài khoản" : "Đăng nhập"}</button>
       </form>
-      <p className="auth-switch">{isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <button type="button" onClick={() => { setIsRegister(!isRegister); setError(""); }}> {isRegister ? "Đăng nhập" : "Tạo tài khoản"}</button></p>
+      <p className="auth-switch">{isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <button type="button" onClick={() => { setIsRegister(!isRegister); setError(""); setConfirmPassword(""); }}>{isRegister ? "Đăng nhập" : "Tạo tài khoản"}</button></p>
       <p className="auth-security"><Icon name="shield" size={15} />Mật khẩu được mã hóa trước khi lưu trữ.</p>
     </section>
-    <aside className="auth-aside"><span className="auth-leaf"><Icon name="leaf" size={26} /></span><p className="eyebrow">GREENLENS</p><h2>Nhận diện rác,<br /><span>sống xanh hơn.</span></h2><p>Phân loại rác hữu cơ, tái chế và khó tái chế qua ảnh, video hoặc camera trực tuyến.</p><div className="auth-aside-note"><Icon name="spark" size={18} />Trợ lý phân loại luôn sẵn sàng khi bạn cần.</div></aside>
+    <aside className="auth-aside"><Brand /><div><h2>Nhận diện rác,<br /><span>sống xanh hơn.</span></h2><p>Phân loại rác hữu cơ, tái chế và khó tái chế qua ảnh, video hoặc camera trực tuyến.</p></div><div className="auth-aside-note"><Icon name="spark" size={18} />Trợ lý phân loại luôn sẵn sàng khi bạn cần.</div></aside>
   </main>;
 }
 
@@ -121,17 +149,17 @@ const guideCategories = [
     action: "Làm sạch thức ăn hoặc chất lỏng còn lại, để khô và phân loại theo hướng dẫn điểm thu gom.",
   },
   {
-    id: "other", label: "Khó tái chế", model: "Non-recyclable", icon: "other",
+    id: "non_recyclable", label: "Khó tái chế", model: "Non-recyclable", icon: "other",
     examples: "Bao bì nhiều lớp, vật liệu dính bẩn hoặc đồ không có điểm thu gom phù hợp.",
     action: "Gạt bỏ phần thừa và bỏ vào thùng rác còn lại theo quy định tại nơi bạn sống.",
   },
 ];
 
-export function GuidePage() {
+export function GuidePage({ onNavigate }) {
   return <div className="guide-page">
     <div className="page-heading guide-heading">
       <div><p className="eyebrow">CẨM NANG SỬ DỤNG</p><h1>Phân loại đúng,<br /><span>giảm rác mỗi ngày.</span></h1><p>Tham khảo cách xử lý cho ba nhóm rác GreenLens nhận diện.</p></div>
-      <a className="button button-green guide-cta" href="#recognition">Bắt đầu nhận diện <span aria-hidden="true">→</span></a>
+      <a className="button button-green guide-cta" href="#recognition" onClick={(event) => onNavigate(event, "recognition")}>Bắt đầu nhận diện <span aria-hidden="true">→</span></a>
     </div>
     <section className="guide-categories" aria-label="Hướng dẫn theo nhóm rác">
       {guideCategories.map((category, index) => <article className={`guide-card guide-${category.id}`} key={category.id}>
@@ -154,7 +182,7 @@ export function GuidePage() {
 }
 
 export function PageHeading({ today }) {
-  return <div className="page-heading" id="top">
+  return <div className="page-heading">
     <div><p className="eyebrow">TRỢ LÝ PHÂN LOẠI RÁC</p><h1>Nhận diện rác,<br /><span>sống xanh hơn.</span></h1><p>Chọn ảnh, video hoặc camera trực tuyến để bắt đầu.</p></div>
     <span className="pill date-pill"><Icon name="calendar" size={15} />{today}</span>
   </div>;
@@ -162,6 +190,14 @@ export function PageHeading({ today }) {
 
 export function StatCard({ label, value, foot, icon }) {
   return <article className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon"><Icon name={icon} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></article>;
+}
+
+export function UserStats({ total, recycleRate, confidence }) {
+  return <section className="cards user-stats" aria-label="Thống kê phiên nhận diện">
+    <StatCard label="Vật thể đã nhận diện" value={total} foot="Tổng lượt qua ảnh, video và camera" icon="scan" />
+    <StatCard label="Tỷ lệ tái chế" value={`${recycleRate}%`} foot="Trong phiên hiện tại" icon="recycle" />
+    <StatCard label="Độ tin cậy gần nhất" value={confidence ? `${confidence}%` : "—"} foot="Theo kết quả vừa nhận diện" icon="spark" />
+  </section>;
 }
 
 const modes = [
@@ -188,7 +224,7 @@ function DetectionOverlay({ result }) {
       const color = { recycle: "#73d18a", non_recyclable: "#ef8a79", organic: "#c4e66b", other: "#f0bd62" }[detection.category] || "#f0bd62";
       return <g key={`${detection.class_name}-${index}`}>
         <rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill={`${color}20`} stroke={color} strokeWidth={Math.max(3, fontSize / 7)} />
-        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {Math.round(detection.confidence * 100)}%</text>
+        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {displayPercent(detection.confidence)}%</text>
       </g>;
     })}
   </svg>;
@@ -200,10 +236,12 @@ export function RecognitionPanel({
   error, cameraError, toggleCamera, selectFile, selectVideo, analyze, onVideoPlay, onVideoPause, onVideoSeek,
 }) {
   const imageForOverlay = mode === "image" && resultImageUrl;
+  // Chỉ xét media của chế độ đang chọn: ảnh đã chọn không được làm tối khung của camera/video.
+  const hasMedia = mode === "image" ? Boolean(previewUrl || resultImageUrl) : mode === "video" ? Boolean(videoUrl) : streaming;
   return <article className="panel camera-panel" id="recognition">
-    <div className="panel-heading recognition-heading"><div><h2>Không gian nhận diện</h2><p>Chọn một chế độ để phân loại vật thể</p></div><span className={`pill ${streaming ? "pill-live" : ""}`}><i className="dot" />{streaming ? "Đang nhận diện" : "Model sẵn sàng"}</span></div>
-    <ModeSelector mode={mode} onChange={onModeChange} />
-    <div className={`camera-stage ${imageForOverlay || previewUrl || videoUrl || streaming ? "has-image" : ""}`}>
+    <div className="panel-heading recognition-heading"><div><h2>Không gian nhận diện</h2><p>Chọn một chế độ để phân loại vật thể</p></div><span className={`pill ${streaming || loading ? "pill-live" : ""}`}><i className="dot" />{loading ? "Đang phân tích" : streaming ? "Đang nhận diện" : "Model sẵn sàng"}</span></div>
+    <ModeSelector mode={mode} onChange={onModeChange} disabled={loading} />
+    <div className={`camera-stage ${hasMedia ? "has-image" : ""}`}>
       {mode === "image" && imageForOverlay && <>
         <img className="camera-media" src={resultImageUrl} alt="Ảnh kết quả nhận diện" />
         <DetectionOverlay result={result} />
@@ -217,31 +255,29 @@ export function RecognitionPanel({
         <video ref={videoRef} className="camera-media" autoPlay playsInline muted aria-label="Hình ảnh camera trực tuyến" />
         <DetectionOverlay result={result} />
       </>}
-      {((mode === "image" && !previewUrl && !resultImageUrl) || (mode === "video" && !videoUrl) || (mode === "live" && !streaming)) && <>
-        <span className="drop-content">
-          <span className="upload-icon"><Icon name={mode === "image" ? "image" : mode === "video" ? "video" : "camera"} size={23} /></span>
-          <strong>{mode === "image" ? "Chọn ảnh cần phân loại" : mode === "video" ? "Chọn video cần phân tích" : "Sẵn sàng kết nối camera"}</strong>
-          <span>{mode === "image" ? "Hỗ trợ JPG, PNG" : mode === "video" ? "Video được phân tích tối đa 8 khung hình" : "Cho phép trình duyệt truy cập camera để bắt đầu"}</span>
-        </span>
-      </>}
-      {mode === "image" && (previewUrl || resultImageUrl) && <span className="camera-hint">Ảnh đã chọn</span>}
-      {mode === "video" && videoUrl && <span className="camera-hint">Video · {selectedVideo?.name}</span>}
+      {!hasMedia && <span className="drop-content">
+        <span className="upload-icon"><Icon name={mode === "image" ? "image" : mode === "video" ? "video" : "camera"} size={23} /></span>
+        <strong>{mode === "image" ? "Chọn ảnh cần phân loại" : mode === "video" ? "Chọn video cần phân tích" : "Sẵn sàng kết nối camera"}</strong>
+        <span>{mode === "image" ? "Hỗ trợ JPG, PNG" : mode === "video" ? "Video được nhận diện liên tục trong lúc phát" : "Cho phép trình duyệt truy cập camera để bắt đầu"}</span>
+      </span>}
+      {mode === "image" && hasMedia && <span className="camera-hint">{resultImageUrl ? "Kết quả nhận diện" : "Ảnh đã chọn"}</span>}
+      {mode === "video" && hasMedia && <span className="camera-hint" title={selectedVideo?.name}>Video · {selectedVideo?.name}</span>}
       {streaming && <span className="camera-live"><i /> {mode === "live" ? "LIVE · ĐANG NHẬN DIỆN" : "ĐANG NHẬN DIỆN"}</span>}
     </div>
 
     {mode === "image" && <>
       <input ref={fileRef} className="visually-hidden" type="file" accept="image/*" onChange={selectFile} aria-label="Chọn ảnh để nhận diện" />
       <div className="camera-actions"><button className="button button-green" type="button" onClick={() => fileRef.current?.click()}><Icon name="upload" />{selectedFile ? "Đổi ảnh" : "Chọn ảnh"}</button><button className="button button-lime analyze-button" type="button" disabled={loading || !selectedFile} onClick={analyze}><Icon name="scan" />{loading ? "Đang nhận diện…" : "Phân tích ảnh"}<span aria-hidden="true">→</span></button></div>
-      {selectedFile && <p className="selected-file">Ảnh: <strong>{selectedFile.name}</strong></p>}
+      {selectedFile && <p className="selected-file">Ảnh: <strong title={selectedFile.name}>{selectedFile.name}</strong></p>}
     </>}
 
     {mode === "video" && <>
       <input ref={videoFileRef} className="visually-hidden" type="file" accept="video/*" onChange={selectVideo} aria-label="Chọn video để nhận diện" />
-      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={!selectedVideo} onClick={analyze}><Icon name={streaming ? "close" : "scan"} />{streaming ? "Tạm dừng" : "Phát & nhận diện"}<span aria-hidden="true">→</span></button></div>
-      {selectedVideo && <p className="selected-file">Video: <strong>{selectedVideo.name}</strong>{streaming ? <span className="video-progress">đang nhận diện theo thời gian phát</span> : null}</p>}
+      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={!selectedVideo} onClick={analyze}><Icon name={streaming ? "pause" : "scan"} />{streaming ? "Tạm dừng" : "Phát & nhận diện"}</button></div>
+      {selectedVideo && <p className="selected-file">Video: <strong title={selectedVideo.name}>{selectedVideo.name}</strong>{streaming ? <span className="video-progress">đang nhận diện theo thời gian phát</span> : null}</p>}
     </>}
 
-    {mode === "live" && <div className="camera-actions live-actions"><button className={`button ${streaming ? "button-muted" : "button-green"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
+    {mode === "live" && <div className="camera-actions"><button className={`button ${streaming ? "button-muted" : "button-green"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
 
     {cameraError && <p className="inline-error" role="alert">{cameraError}</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}
@@ -255,7 +291,7 @@ export function ResultCard({ best, result, loading, confidence }) {
     {!best ? <div className="result-placeholder"><Icon name="spark" size={23} /><p>{result?.message || "Kết quả và hướng dẫn xử lý sẽ hiển thị ở đây."}</p></div> : <div className="result-content">
       <div className="prediction-title"><span className={`category-icon category-${best.category}`}><Icon name={categoryIcon} size={20} /></span><div><small>Loại rác được dự đoán</small><strong>{best.label}</strong></div></div>
       <div className="confidence-block"><div className="confidence-label"><span>Độ tin cậy</span><strong>{confidence}%</strong></div><div className="meter"><span style={{ width: `${confidence}%` }} /></div></div>
-      <div className="advice"><Icon name="check" size={16} /><p><strong>Gợi ý xử lý:</strong> {best.advice}{confidence < 50 && " Độ tin cậy thấp, hãy thử chọn khung hình rõ hơn."}</p></div>
+      <div className="advice"><Icon name="check" size={16} /><p><strong>Gợi ý xử lý:</strong> {best.advice}{best.confidence < 0.5 && " Độ tin cậy thấp, hãy thử chọn khung hình rõ hơn."}</p></div>
       {result.detections.length > 1 && <div className="extra-detections">Còn {result.detections.length - 1} vật thể khác trong khung hình.</div>}
     </div>}
   </article>;
@@ -274,18 +310,14 @@ export function SessionCard({ counts, total }) {
 export function DashboardPage({ total, recycleRate, confidence, onNavigate }) {
   return <>
     <div className="main-head"><div><p className="eyebrow">TỔNG QUAN CÁ NHÂN</p><h1>Chào bạn</h1><p className="subhead">Theo dõi các phiên nhận diện trong lần sử dụng này.</p></div><button className="button button-green" type="button" onClick={() => onNavigate("recognition")}>Bắt đầu nhận diện <Icon name="scan" /></button></div>
-    <section className="cards user-stats" aria-label="Thống kê phiên nhận diện">
-      <StatCard label="Vật thể đã nhận diện" value={total} foot="Tổng lượt qua ảnh, video và camera" icon="recycle" />
-      <StatCard label="Tỷ lệ tái chế" value={`${recycleRate}%`} foot="Trong phiên hiện tại" icon="image" />
-      <StatCard label="Độ tin cậy gần nhất" value={`${confidence}%`} foot="Theo kết quả vừa nhận diện" icon="spark" />
-    </section>
+    <UserStats total={total} recycleRate={recycleRate} confidence={confidence} />
     <section className="dashboard-welcome panel"><div><span className="guide-icon"><Icon name="leaf" /></span><h2>Sẵn sàng phân loại rác?</h2><p>Tải ảnh, chọn video hoặc bật camera để nhận gợi ý phân loại.</p></div><button className="button button-outline" type="button" onClick={() => onNavigate("guide")}>Xem cẩm nang</button></section>
   </>;
 }
 
 export function HistoryPage({ total, counts }) {
   const hasHistory = total > 0;
-  return <div className="history-page"><div className="main-head"><div><p className="eyebrow">LỊCH SỬ PHIÊN</p><h1>Lịch sử nhận diện</h1><p className="subhead">Tổng hợp hoạt động trong phiên hiện tại.</p></div></div><article className="panel"><div className="panel-heading"><div><h2>Các nhóm rác đã nhận diện</h2><p>{total} vật thể trong phiên này</p></div></div>{hasHistory ? <div className="history-list">{[["Tái chế", counts.recycle, "recycle"], ["Hữu cơ", counts.organic, "organic"], ["Không tái chế", counts.non_recyclable, "other"], ["Khác", counts.other, "other"]].filter(([, count]) => count > 0).map(([name, count, icon]) => <div className="history-row" key={name}><span className="guide-icon"><Icon name={icon} /></span><strong>{name}</strong><span>{count} vật thể</span></div>)}</div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có phiên nhận diện</strong><p>Kết quả sẽ xuất hiện tại đây sau khi bạn phân tích ảnh hoặc video.</p></div>}</article></div>;
+  return <div className="history-page"><div className="main-head"><div><p className="eyebrow">LỊCH SỬ PHIÊN</p><h1>Lịch sử nhận diện</h1><p className="subhead">Tổng hợp hoạt động trong phiên hiện tại.</p></div></div><article className="panel"><div className="panel-heading"><div><h2>Các nhóm rác đã nhận diện</h2><p>{total} vật thể trong phiên này</p></div></div>{hasHistory ? <div className="history-list">{[["recycle", "Tái chế", "recycle"], ["organic", "Hữu cơ", "organic"], ["non_recyclable", "Không tái chế", "other"], ["other", "Khác", "other"]].filter(([key]) => counts[key] > 0).map(([key, name, icon]) => <div className="history-row" key={key}><span className={`category-icon category-${key}`}><Icon name={icon} /></span><strong>{name}</strong><span>{counts[key]} vật thể</span></div>)}</div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có phiên nhận diện</strong><p>Kết quả sẽ xuất hiện tại đây sau khi bạn phân tích ảnh hoặc video.</p></div>}</article></div>;
 }
 
 const adminLinks = [["overview", "Tổng quan", "grid"], ["analytics", "Thống kê", "spark"], ["records", "Lịch sử nhận diện", "calendar"], ["models", "Model & đánh giá", "scan"], ["users", "Người dùng", "other"]];
@@ -322,7 +354,7 @@ function useModelRuns() {
   async function load() {
     try {
       const response = await fetch("/api/admin/models", { credentials: "same-origin" });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) throw new Error(data.detail || "Không đọc được danh sách model.");
       setRuns(data.runs);
     } catch (loadError) {
@@ -385,7 +417,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
     setBusy(label);
     try {
       const response = await fetch(path, { method: "POST", credentials: "same-origin", ...options });
-      const data = await response.json();
+      const data = await readJson(response);
       if (!response.ok) throw new Error(data.detail || "Yêu cầu không thành công.");
       await load();
     } catch (sendError) {
@@ -486,7 +518,7 @@ function useAdminData(path) {
     setError("");
     fetch(path, { credentials: "same-origin" })
       .then(async (response) => {
-        const body = await response.json();
+        const body = await readJson(response);
         if (!response.ok) throw new Error(body.detail || "Không tải được dữ liệu.");
         if (active) setData(body);
       })
@@ -520,8 +552,10 @@ function UsageCards({ summary, extra }) {
 
 function AdminOverview({ onShowUsers }) {
   const [data, error] = useAdminData("/api/admin/overview?days=30");
-  if (error) return <div className="auth-error">{error}</div>;
-  if (!data) return <p className="subhead">Đang tải…</p>;
+  if (!data) return <>
+    <div className="main-head"><div><p className="eyebrow">TOÀN HỆ THỐNG</p><h1>Tổng quan</h1></div></div>
+    {error ? <div className="auth-error">{error}</div> : <p className="subhead">Đang tải…</p>}
+  </>;
   const { summary } = data;
   const totals = data.daily.map((day) => day.image + day.video + day.camera);
   const peak = Math.max(1, ...totals);
@@ -549,7 +583,7 @@ function AdminOverview({ onShowUsers }) {
 function UserTable({ users }) {
   if (!users.length) return <div className="empty-state"><strong>Chưa có tài khoản nào</strong></div>;
   return <div className="table-wrap"><table>
-    <thead><tr><th>EMAIL</th><th>VAI TRÒ</th><th>ẢNH</th><th>VIDEO</th><th>PHÚT CAMERA</th><th>VẬT THỂ</th><th>HOẠT ĐỘNG GẦN NHẤT</th><th>NGÀY TẠO</th></tr></thead>
+    <thead><tr><th>TÀI KHOẢN</th><th>VAI TRÒ</th><th>ẢNH</th><th>VIDEO</th><th>PHÚT CAMERA</th><th>VẬT THỂ</th><th>HOẠT ĐỘNG GẦN NHẤT</th><th>NGÀY TẠO</th></tr></thead>
     <tbody>{users.map((user) => <tr key={user.email}>
       <td>{user.email}</td>
       <td><span className={`pill ${user.role === "admin" ? "green" : ""}`}>{user.role === "admin" ? "Admin" : "User"}</span></td>
@@ -570,7 +604,7 @@ function AdminRecords() {
     {data && <UsageCards summary={data.summary} />}
     <article className="panel admin-table-panel">
       <div className="panel-heading"><div><h2>Phiên nhận diện</h2><p>Mới nhất lên đầu</p></div>
-        <span className="row-actions">{[["", "Tất cả"], ...Object.entries(KIND_LABELS)].map(([value, label]) => <button key={value} type="button" className={`button ${kind === value ? "button-green" : "button-outline"}`} onClick={() => filter(value)}>{label}</button>)}</span>
+        <span className="row-actions filter-actions">{[["", "Tất cả"], ...Object.entries(KIND_LABELS)].map(([value, label]) => <button key={value} type="button" className={`button ${kind === value ? "button-green" : "button-outline"}`} onClick={() => filter(value)}>{label}</button>)}</span>
       </div>
       {data && (data.items.length ? <div className="table-wrap"><table>
         <thead><tr><th>NGƯỜI DÙNG</th><th>LOẠI</th><th>VẬT THỂ</th><th>PHÂN LOẠI</th><th>THỜI LƯỢNG</th><th>FRAME</th><th>BẮT ĐẦU</th></tr></thead>
@@ -584,7 +618,7 @@ function AdminRecords() {
           <td>{timeText(item.started_at)}</td>
         </tr>)}</tbody>
       </table></div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có lượt nhận diện</strong><p>Lượt nhận diện của người dùng sẽ xuất hiện tại đây.</p></div>)}
-      <div className="table-note row-actions">
+      <div className="pagination">
         <button className="button button-outline" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Trang trước</button>
         <span>Trang {page + 1}</span>
         <button className="button button-outline" type="button" disabled={!data || data.items.length < PAGE_SIZE} onClick={() => setPage(page + 1)}>Trang sau</button>
@@ -608,7 +642,7 @@ export function AdminPortal({ onExit }) {
   const title = adminLinks.find(([id]) => id === view)?.[1] || "Tổng quan";
   return <div className="app-shell admin-app">
     <aside className="sidebar admin-sidebar"><Brand /><div className="workspace-label">ADMIN CONSOLE<strong>Quản trị hệ thống</strong></div><p className="nav-caption">QUẢN LÝ</p><nav className="side-nav" aria-label="Điều hướng admin">{adminLinks.map(([id, label, icon]) => <button key={id} className={`side-nav-item ${view === id ? "is-selected" : ""}`} type="button" onClick={() => setView(id)}><Icon name={icon} />{label}</button>)}</nav><div className="sidebar-note"><strong>Admin workspace</strong><small>Theo dõi dữ liệu toàn hệ thống</small></div><div className="sidebar-status"><span className="avatar">A</span><span><strong>System Admin</strong><small>Quản trị viên</small></span></div></aside>
-    <div className="app-content"><header className="topbar"><div className="breadcrumb">Admin <span>/</span> <b>{title}</b></div><button className="logout-button" type="button" onClick={onExit}>Mở User portal</button></header><main className="main-area admin-main">
+    <div className="app-content"><header className="topbar"><div className="breadcrumb">Admin <span>/</span> <b>{title}</b></div><button className="logout-button" type="button" onClick={onExit}>Trang User</button></header><main className="main-area admin-main">
       {view === "overview" && <AdminOverview onShowUsers={() => setView("users")} />}
       {view === "analytics" && <><div className="main-head"><div><p className="eyebrow">ANALYTICS</p><h1>Chỉ số model đang chạy</h1><p className="subhead">Kết quả đánh giá của model hiện phục vụ nhận diện.</p></div></div><ModelCenter metricsOnly models={models} /></>}
       {view === "records" && <AdminRecords />}

@@ -9,6 +9,7 @@ processed-data.backup-20261029
 artifacts
 docs
 model
+models
 weights
 *.zip
 test

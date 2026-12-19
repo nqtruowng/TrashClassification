@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
+import torch
 from PIL import Image, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 from ultralytics import YOLO
@@ -71,6 +72,12 @@ async def lifespan(app: FastAPI):
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
     await run_in_threadpool(reset_interrupted_runs)
 
+    # DEVICE mặc định là GPU "0"; máy không có CUDA thì Ultralytics lỗi ở mọi lần
+    # nhận diện/đánh giá. Đổi ngay trên settings để cả hai đường đều dùng CPU.
+    if settings.device.lower() != "cpu" and not torch.cuda.is_available():
+        print(f"DEVICE={settings.device} nhưng không có GPU CUDA: chuyển sang CPU.")
+        settings.device = "cpu"
+
     # DB là nguồn sự thật: mọi process boot lên đều nạp model đang được chọn.
     # Chưa có thì vẫn chạy để admin đăng nhập upload model; /predict trả 503 tới lúc đó.
     with SessionLocal() as session:
@@ -78,8 +85,12 @@ async def lifespan(app: FastAPI):
     if selected:
         weights, label = selected
         print(f"Đang tải model: {label} ({weights})")
-        app.state.model = await run_in_threadpool(YOLO, str(weights))
-        app.state.model_name = label
+        try:
+            app.state.model = await run_in_threadpool(YOLO, str(weights))
+            app.state.model_name = label
+        except Exception as exc:  # noqa: BLE001 - file hỏng không được chặn backend khởi động.
+            # Crash ở đây thì container restart mãi và admin không vào được để đổi model.
+            print(f"Không nạp được model {label}: {type(exc).__name__}: {exc}. Admin cần chọn model khác.")
     else:
         print("Chưa có model được chọn: admin upload .pt trong Admin portal rồi bấm 'Dùng model này'.")
     yield
@@ -189,7 +200,7 @@ def detect(model: YOLO, image: Image.Image, tracker: BYTETracker | None = None) 
     đếm mỗi vật thể một lần: box chưa được tracker xác nhận (mới xuất hiện ở frame đầu,
     hoặc độ tin cậy dưới ngưỡng tracker) vẫn hiện nhưng track_id là None.
     """
-    prediction = model.predict(image, imgsz=1088, conf=0.2, max_det=1000, verbose=False)[0]
+    prediction = model.predict(image, imgsz=1088, conf=settings.infer_conf, max_det=1000, device=settings.device, verbose=False)[0]
     boxes = prediction.boxes
     if boxes is None:
         return []

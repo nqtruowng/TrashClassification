@@ -46,13 +46,18 @@ class Settings(BaseSettings):
 
     # Inference: model đang dùng là model admin chọn (lưu trong DB), không cấu hình ở đây.
     max_image_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
+    # Ngưỡng conf khi người dùng nhận diện (ảnh, video, camera).
+    infer_conf: float = Field(default=0.25, gt=0, lt=1)
 
     # Quản lý model (upload + đánh giá)
-    model_upload_dir: Path = ROOT / "model" / "uploads"
+    model_upload_dir: Path = ROOT / "models"
     max_model_bytes: int = Field(default=512 * 1024 * 1024, gt=0)
     eval_data_yaml: Path = ROOT / "configs" / "eval-test.yaml"
     eval_imgsz: int = Field(default=640, gt=0)
-    eval_device: str = "cpu"
+    # Ngưỡng conf khi admin đánh giá model trên tập test.
+    eval_conf: float = Field(default=0.5, gt=0, lt=1)
+    # GPU cho cả nhận diện và đánh giá: "0" = GPU đầu tiên, "cpu" nếu máy không có GPU.
+    device: str = "0"
 
     @model_validator(mode="after")
     def check_cloud(self) -> "Settings":

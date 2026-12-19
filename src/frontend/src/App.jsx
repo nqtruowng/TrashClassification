@@ -6,16 +6,24 @@ import {
   HistoryPage,
   AuthPage,
   GuidePage,
-  Icon,
   InferProgress,
   PageHeading,
+  displayPercent,
+  readJson,
   RecognitionPanel,
   ResultCard,
   SessionCard,
   Sidebar,
-  StatCard,
   Toast,
+  USER_PAGES,
+  UserStats,
 } from "./components.jsx";
+
+const PAGE_IDS = USER_PAGES.map(([id]) => id);
+const pageFromHash = () => {
+  const hash = window.location.hash.slice(1);
+  return PAGE_IDS.includes(hash) ? hash : null;
+};
 
 // crypto.randomUUID chỉ có trên HTTPS/localhost; getRandomValues chạy được cả qua http LAN.
 const newSessionId = () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
@@ -42,7 +50,7 @@ function App() {
   const [counts, setCounts] = useState({ recycle: 0, non_recyclable: 0, organic: 0, other: 0 });
   const [toast, setToast] = useState("");
   const [cameraError, setCameraError] = useState("");
-  const [page, setPage] = useState(() => ["dashboard", "recognition", "history", "guide"].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "dashboard");
+  const [page, setPage] = useState(() => pageFromHash() || "dashboard");
   const [adminPortal, setAdminPortal] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -58,7 +66,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const syncPage = () => { const next = window.location.hash.slice(1); if (["dashboard", "recognition", "history", "guide"].includes(next)) setPage(next); };
+    const syncPage = () => { const next = pageFromHash(); if (next) setPage(next); };
     window.addEventListener("hashchange", syncPage);
     window.addEventListener("popstate", syncPage);
     return () => {
@@ -68,7 +76,7 @@ function App() {
   }, []);
 
   function navigate(event, nextPage) {
-    event.preventDefault();
+    event?.preventDefault();
     const hash = `#${nextPage}`;
     if (window.location.hash !== hash) window.history.pushState({}, "", hash);
     setPage(nextPage);
@@ -102,7 +110,7 @@ function App() {
       headers: { "Content-Type": "application/octet-stream" },
       body: image,
     });
-    const data = await response.json();
+    const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || "Không thể chạy nhận diện.");
     return data;
   }
@@ -286,7 +294,7 @@ function App() {
 
   const best = result?.found ? result.detections[0] : null;
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const confidence = best ? Math.round(best.confidence * 100) : 0;
+  const confidence = best ? displayPercent(best.confidence) : 0;
   const recycleRate = total ? Math.round((counts.recycle / total) * 100) : 0;
   const today = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
@@ -299,13 +307,9 @@ function App() {
     <div className="app-content">
       <AppHeader page={page} user={authUser} onLogout={logout} onAdmin={() => setAdminPortal(true)} />
       <main className="main-area">
-        {page === "guide" ? <GuidePage /> : page === "dashboard" ? <DashboardPage total={total} recycleRate={recycleRate} confidence={confidence} onNavigate={(next) => { window.history.pushState({}, "", `#${next}`); setPage(next); }} /> : page === "history" ? <HistoryPage total={total} counts={counts} /> : <>
+        {page === "guide" ? <GuidePage onNavigate={navigate} /> : page === "dashboard" ? <DashboardPage total={total} recycleRate={recycleRate} confidence={confidence} onNavigate={(next) => navigate(null, next)} /> : page === "history" ? <HistoryPage total={total} counts={counts} /> : <>
           <PageHeading today={today} />
-          <section className="cards user-stats" aria-label="Thống kê phiên nhận diện">
-            <StatCard label="Vật thể đã nhận diện" value={total} foot="Tổng lượt qua ảnh, video và camera" icon="recycle" />
-            <StatCard label="Tỷ lệ tái chế" value={`${recycleRate}%`} foot="Trong phiên hiện tại" icon="image" />
-            <StatCard label="Độ tin cậy gần nhất" value={`${confidence}%`} foot="Theo kết quả vừa nhận diện" icon="spark" />
-          </section>
+          <UserStats total={total} recycleRate={recycleRate} confidence={confidence} />
           <section className="cards user-grid">
             <RecognitionPanel mode={mode} onModeChange={changeMode} videoRef={videoRef} fileRef={fileRef} videoFileRef={videoFileRef} streaming={streaming} previewUrl={previewUrl} videoUrl={videoUrl} resultImageUrl={resultImageUrl} result={result} selectedFile={selectedFile} selectedVideo={selectedVideo} loading={loading} onVideoPlay={startVideoDetection} onVideoPause={stopVideoDetection} onVideoSeek={() => setResult(null)} error={error} cameraError={cameraError} toggleCamera={toggleCamera} selectFile={selectFile} selectVideo={selectVideo} analyze={analyze} />
             <div className="right-stack"><ResultCard best={best} result={result} loading={loading} confidence={confidence} /><SessionCard counts={counts} total={total} /></div>

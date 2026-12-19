@@ -1,12 +1,12 @@
 """Quản trị model: upload, đánh giá nền và chọn model phục vụ nhận diện."""
 
-import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -17,11 +17,13 @@ from src.backend.auth import Base, SessionLocal, User, get_session, require_admi
 from src.backend.settings import settings
 from src.training.evaluate import evaluate
 
-# ponytail: một lock toàn process, mỗi lần chỉ một job eval chạy. Eval ăn CPU và
-# cạnh tranh với inference; chạy song song nhiều job sẽ làm cả hai chậm hoặc OOM.
+# ponytail: một thread riêng toàn process, mỗi lần chỉ một job eval chạy, job sau xếp hàng
+# trong executor. Eval ăn GPU và cạnh tranh với inference; chạy song song sẽ chậm hoặc OOM.
+# Không dùng BackgroundTasks: job chờ khoá sẽ giữ thread của threadpool FastAPI, đủ nhiều
+# job là mọi endpoint (kể cả xác thực) bị treo.
 # Cần throughput cao hơn thì tách worker riêng, bảng model_runs làm hàng chờ.
-_eval_lock = threading.Lock()
-# Tiến độ job eval đang chạy, chỉ sống trong RAM của process (cùng giới hạn với _eval_lock).
+_eval_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="eval")
+# Tiến độ job eval đang chạy, chỉ sống trong RAM của process (cùng giới hạn với _eval_executor).
 # run_id -> (batch đã xong, tổng batch, thời điểm bắt đầu theo time.monotonic()).
 _progress: dict[str, tuple[int, int, float]] = {}
 
@@ -203,10 +205,25 @@ def safe_model_filename(raw: str | None) -> str:
     return name
 
 
+def free_storage_key(name: str, session: Session) -> str:
+    """Giữ tên gốc; trùng file trên đĩa hoặc bản ghi trong DB thì thêm -1, -2, ...
+
+    models/ còn chứa file admin tự để sẵn, nên không bao giờ được ghi đè file đã có.
+    """
+    stem, suffix = Path(name).stem, Path(name).suffix
+    key, i = name, 0
+    while (settings.model_upload_dir / key).exists() or session.scalar(
+        select(ModelRun.id).where(ModelRun.storage_key == key)
+    ):
+        i += 1
+        key = f"{stem}-{i}{suffix}"
+    return key
+
+
 def active_model(session: Session) -> tuple[Path, str] | None:
     """(đường dẫn weights, tên hiển thị) của model đang được chọn, nếu file còn.
 
-    Trả cả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key dạng uuid.
+    Trả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key (có thể có hậu tố -1, -2).
     """
     run = session.scalar(select(ModelRun).where(ModelRun.is_active.is_(True)))
     if run is None:
@@ -228,7 +245,7 @@ def reset_interrupted_runs() -> None:
 
 def run_evaluation(run_id: str) -> None:
     """Chạy nền: đánh giá model vừa upload rồi ghi metric vào DB."""
-    with _eval_lock, SessionLocal() as session:
+    with SessionLocal() as session:
         run = session.get(ModelRun, run_id)
         if run is None:
             return
@@ -241,7 +258,8 @@ def run_evaluation(run_id: str) -> None:
                 weights_path(run),
                 settings.eval_data_yaml,
                 imgsz=settings.eval_imgsz,
-                device=settings.eval_device,
+                device=settings.device,
+                conf=settings.eval_conf,
                 project=settings.model_upload_dir / "evaluation",
                 name=run.id,
                 on_batch=lambda done, total: _progress.__setitem__(run_id, (done, total, started)),
@@ -261,7 +279,6 @@ def run_evaluation(run_id: str) -> None:
 @router.post("/models", status_code=status.HTTP_202_ACCEPTED)
 async def upload_model(
     request: Request,
-    background: BackgroundTasks,
     filename: str | None = None,
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
@@ -273,12 +290,15 @@ async def upload_model(
     """
     name = safe_model_filename(filename)
     settings.model_upload_dir.mkdir(parents=True, exist_ok=True)
-    storage_key = f"{uuid4().hex}.pt"
+    storage_key = free_storage_key(name, session)
     target = settings.model_upload_dir / storage_key
 
+    # Mở "xb" ngoài try: nếu file vừa xuất hiện (upload song song cùng tên) thì lỗi,
+    # không ghi đè và cũng không để nhánh except bên dưới xoá mất file của người khác.
+    destination = target.open("xb")
     size = 0
     try:
-        with target.open("wb") as destination:
+        with destination:
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > settings.max_model_bytes:
@@ -304,7 +324,7 @@ async def upload_model(
     session.add(run)
     session.commit()
     session.refresh(run)
-    background.add_task(run_evaluation, run.id)
+    _eval_executor.submit(run_evaluation, run.id)
     return {"run": public_run(run)}
 
 
@@ -374,7 +394,7 @@ def list_models(session: Session = Depends(get_session)):
 
 
 @router.post("/models/{run_id}/reeval", status_code=status.HTTP_202_ACCEPTED)
-def reevaluate_model(run_id: str, background: BackgroundTasks, session: Session = Depends(get_session)):
+def reevaluate_model(run_id: str, session: Session = Depends(get_session)):
     run = session.get(ModelRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy model.")
@@ -384,7 +404,7 @@ def reevaluate_model(run_id: str, background: BackgroundTasks, session: Session 
         raise HTTPException(status_code=410, detail="File model không còn trên máy chủ.")
     run.status, run.metrics, run.error, run.finished_at = "pending", None, None, None
     session.commit()
-    background.add_task(run_evaluation, run.id)
+    _eval_executor.submit(run_evaluation, run.id)
     return {"run": public_run(run)}
 
 
