@@ -128,7 +128,7 @@ export function AuthPage({ onAuthenticated }) {
           <li>Tài khoản và mật khẩu không được chứa dấu cách.</li>
         </ul>}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <button className="button button-green auth-submit" type="submit" disabled={loading}>{loading ? "Đang xử lý…" : isRegister ? "Tạo tài khoản" : "Đăng nhập"}</button>
+        <button className="button button-primary auth-submit" type="submit" disabled={loading}>{loading ? "Đang xử lý…" : isRegister ? "Tạo tài khoản" : "Đăng nhập"}</button>
       </form>
       <p className="auth-switch">{isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <button type="button" onClick={() => { setIsRegister(!isRegister); setError(""); setConfirmPassword(""); }}>{isRegister ? "Đăng nhập" : "Tạo tài khoản"}</button></p>
       <p className="auth-security"><Icon name="shield" size={15} />Mật khẩu được mã hóa trước khi lưu trữ.</p>
@@ -159,10 +159,10 @@ export function GuidePage({ onNavigate }) {
   return <div className="guide-page">
     <div className="page-heading guide-heading">
       <div><p className="eyebrow">CẨM NANG SỬ DỤNG</p><h1>Phân loại đúng,<br /><span>giảm rác mỗi ngày.</span></h1><p>Tham khảo cách xử lý cho ba nhóm rác GreenLens nhận diện.</p></div>
-      <a className="button button-green guide-cta" href="#recognition" onClick={(event) => onNavigate(event, "recognition")}>Bắt đầu nhận diện <span aria-hidden="true">→</span></a>
+      <a className="button button-primary guide-cta" href="#recognition" onClick={(event) => onNavigate(event, "recognition")}>Bắt đầu nhận diện <span aria-hidden="true">→</span></a>
     </div>
     <section className="guide-categories" aria-label="Hướng dẫn theo nhóm rác">
-      {guideCategories.map((category, index) => <article className={`guide-card guide-${category.id}`} key={category.id}>
+      {guideCategories.map((category, index) => <article className="guide-card" key={category.id}>
         <div className="guide-card-top"><span className="guide-icon"><Icon name={category.icon} size={21} /></span><span className="guide-index">0{index + 1}</span></div>
         <h2>{category.label}</h2><span className="guide-model-label">NHÃN MODEL · {category.model}</span>
         <div className="guide-detail"><h3>Ví dụ thường gặp</h3><p>{category.examples}</p></div>
@@ -221,10 +221,9 @@ function DetectionOverlay({ result }) {
     {result.detections.map((detection, index) => {
       const [x1, y1, x2, y2] = detection.box || [];
       if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
-      const color = { recycle: "#73d18a", non_recyclable: "#ef8a79", organic: "#c4e66b", other: "#f0bd62" }[detection.category] || "#f0bd62";
       return <g key={`${detection.class_name}-${index}`}>
-        <rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill={`${color}20`} stroke={color} strokeWidth={Math.max(3, fontSize / 7)} />
-        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill={color} stroke="#14231a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {displayPercent(detection.confidence)}%</text>
+        <rect x={x1} y={y1} width={Math.max(0, x2 - x1)} height={Math.max(0, y2 - y1)} fill="#ffffff20" stroke="#fff" strokeWidth={Math.max(3, fontSize / 7)} />
+        <text x={x1} y={Math.max(fontSize, y1 - 6)} fill="#fff" stroke="#0a0a0a" strokeWidth={fontSize / 5} paintOrder="stroke" fontSize={fontSize} fontWeight="700">{detection.label}{detection.track_id != null ? ` #${detection.track_id}` : ""} {displayPercent(detection.confidence)}%</text>
       </g>;
     })}
   </svg>;
@@ -267,17 +266,17 @@ export function RecognitionPanel({
 
     {mode === "image" && <>
       <input ref={fileRef} className="visually-hidden" type="file" accept="image/*" onChange={selectFile} aria-label="Chọn ảnh để nhận diện" />
-      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => fileRef.current?.click()}><Icon name="upload" />{selectedFile ? "Đổi ảnh" : "Chọn ảnh"}</button><button className="button button-lime analyze-button" type="button" disabled={loading || !selectedFile} onClick={analyze}><Icon name="scan" />{loading ? "Đang nhận diện…" : "Phân tích ảnh"}<span aria-hidden="true">→</span></button></div>
+      <div className="camera-actions"><button className={`button ${selectedFile ? "button-outline" : "button-primary"}`} type="button" onClick={() => fileRef.current?.click()}><Icon name="upload" />{selectedFile ? "Đổi ảnh" : "Chọn ảnh"}</button><button className="button button-primary analyze-button" type="button" disabled={loading || !selectedFile} onClick={analyze}><Icon name="scan" />{loading ? "Đang nhận diện…" : "Phân tích ảnh"}<span aria-hidden="true">→</span></button></div>
       {selectedFile && <p className="selected-file">Ảnh: <strong title={selectedFile.name}>{selectedFile.name}</strong></p>}
     </>}
 
     {mode === "video" && <>
       <input ref={videoFileRef} className="visually-hidden" type="file" accept="video/*" onChange={selectVideo} aria-label="Chọn video để nhận diện" />
-      <div className="camera-actions"><button className="button button-green" type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-lime analyze-button" type="button" disabled={!selectedVideo} onClick={analyze}><Icon name={streaming ? "pause" : "scan"} />{streaming ? "Tạm dừng" : "Phát & nhận diện"}</button></div>
+      <div className="camera-actions"><button className={`button ${selectedVideo ? "button-outline" : "button-primary"}`} type="button" onClick={() => videoFileRef.current?.click()}><Icon name="upload" />{selectedVideo ? "Đổi video" : "Chọn video"}</button><button className="button button-primary analyze-button" type="button" disabled={!selectedVideo} onClick={analyze}><Icon name={streaming ? "pause" : "scan"} />{streaming ? "Tạm dừng" : "Phát & nhận diện"}</button></div>
       {selectedVideo && <p className="selected-file">Video: <strong title={selectedVideo.name}>{selectedVideo.name}</strong>{streaming ? <span className="video-progress">đang nhận diện theo thời gian phát</span> : null}</p>}
     </>}
 
-    {mode === "live" && <div className="camera-actions"><button className={`button ${streaming ? "button-muted" : "button-green"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
+    {mode === "live" && <div className="camera-actions"><button className={`button ${streaming ? "button-muted" : "button-primary"}`} type="button" onClick={toggleCamera}><Icon name={streaming ? "close" : "camera"} />{streaming ? "Dừng camera" : "Bật camera trực tuyến"}</button><span className="live-help">{streaming ? "Đang phân tích khung hình định kỳ" : "Camera sẽ nhận diện tự động sau khi được bật"}</span></div>}
 
     {cameraError && <p className="inline-error" role="alert">{cameraError}</p>}
     {error && <p className="inline-error" role="alert">{error}</p>}
@@ -289,7 +288,7 @@ export function ResultCard({ best, result, loading, confidence }) {
   const categoryIcon = best?.category === "recycle" ? "recycle" : best?.category === "organic" ? "organic" : "other";
   return <article className="panel result-panel"><div className="panel-heading"><div><h2>Kết quả nhận diện</h2><p>Phân loại và hướng dẫn xử lý</p></div><span className={`pill ${best ? "pill-success" : ""}`}>{loading ? "Đang phân tích" : best ? `${result.detections.length} vật thể` : result ? "Không phát hiện" : "Chờ nhận diện"}</span></div>
     {!best ? <div className="result-placeholder"><Icon name="spark" size={23} /><p>{result?.message || "Kết quả và hướng dẫn xử lý sẽ hiển thị ở đây."}</p></div> : <div className="result-content">
-      <div className="prediction-title"><span className={`category-icon category-${best.category}`}><Icon name={categoryIcon} size={20} /></span><div><small>Loại rác được dự đoán</small><strong>{best.label}</strong></div></div>
+      <div className="prediction-title"><span className="category-icon"><Icon name={categoryIcon} size={20} /></span><div><small>Loại rác được dự đoán</small><strong>{best.label}</strong></div></div>
       <div className="confidence-block"><div className="confidence-label"><span>Độ tin cậy</span><strong>{confidence}%</strong></div><div className="meter"><span style={{ width: `${confidence}%` }} /></div></div>
       <div className="advice"><Icon name="check" size={16} /><p><strong>Gợi ý xử lý:</strong> {best.advice}{best.confidence < 0.5 && " Độ tin cậy thấp, hãy thử chọn khung hình rõ hơn."}</p></div>
       {result.detections.length > 1 && <div className="extra-detections">Còn {result.detections.length - 1} vật thể khác trong khung hình.</div>}
@@ -300,7 +299,7 @@ export function ResultCard({ best, result, loading, confidence }) {
 export function SessionCard({ counts, total }) {
   return <article className="panel stats-panel"><div className="stats-heading"><h2>Thống kê phiên này</h2><span>{total} lượt</span></div><div className="stats-grid">
     <div className="stat-box"><span><i className="dot-recycle" />Tái chế</span><strong>{String(counts.recycle).padStart(2, "0")}</strong></div>
-    <div className="stat-box"><span><i className="dot-non-recyclable" />Không tái chế</span><strong>{String(counts.non_recyclable).padStart(2, "0")}</strong></div>
+    <div className="stat-box"><span><i className="dot-non_recyclable" />Không tái chế</span><strong>{String(counts.non_recyclable).padStart(2, "0")}</strong></div>
     <div className="stat-box"><span><i className="dot-organic" />Hữu cơ</span><strong>{String(counts.organic).padStart(2, "0")}</strong></div>
     <div className="stat-box"><span><i className="dot-other" />Khác</span><strong>{String(counts.other).padStart(2, "0")}</strong></div>
   </div></article>;
@@ -309,7 +308,7 @@ export function SessionCard({ counts, total }) {
 
 export function DashboardPage({ total, recycleRate, confidence, onNavigate }) {
   return <>
-    <div className="main-head"><div><p className="eyebrow">TỔNG QUAN CÁ NHÂN</p><h1>Chào bạn</h1><p className="subhead">Theo dõi các phiên nhận diện trong lần sử dụng này.</p></div><button className="button button-green" type="button" onClick={() => onNavigate("recognition")}>Bắt đầu nhận diện <Icon name="scan" /></button></div>
+    <div className="main-head"><div><p className="eyebrow">TỔNG QUAN CÁ NHÂN</p><h1>Chào bạn</h1><p className="subhead">Theo dõi các phiên nhận diện trong lần sử dụng này.</p></div><button className="button button-primary" type="button" onClick={() => onNavigate("recognition")}>Bắt đầu nhận diện <Icon name="scan" /></button></div>
     <UserStats total={total} recycleRate={recycleRate} confidence={confidence} />
     <section className="dashboard-welcome panel"><div><span className="guide-icon"><Icon name="leaf" /></span><h2>Sẵn sàng phân loại rác?</h2><p>Tải ảnh, chọn video hoặc bật camera để nhận gợi ý phân loại.</p></div><button className="button button-outline" type="button" onClick={() => onNavigate("guide")}>Xem cẩm nang</button></section>
   </>;
@@ -317,15 +316,15 @@ export function DashboardPage({ total, recycleRate, confidence, onNavigate }) {
 
 export function HistoryPage({ total, counts }) {
   const hasHistory = total > 0;
-  return <div className="history-page"><div className="main-head"><div><p className="eyebrow">LỊCH SỬ PHIÊN</p><h1>Lịch sử nhận diện</h1><p className="subhead">Tổng hợp hoạt động trong phiên hiện tại.</p></div></div><article className="panel"><div className="panel-heading"><div><h2>Các nhóm rác đã nhận diện</h2><p>{total} vật thể trong phiên này</p></div></div>{hasHistory ? <div className="history-list">{[["recycle", "Tái chế", "recycle"], ["organic", "Hữu cơ", "organic"], ["non_recyclable", "Không tái chế", "other"], ["other", "Khác", "other"]].filter(([key]) => counts[key] > 0).map(([key, name, icon]) => <div className="history-row" key={key}><span className={`category-icon category-${key}`}><Icon name={icon} /></span><strong>{name}</strong><span>{counts[key]} vật thể</span></div>)}</div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có phiên nhận diện</strong><p>Kết quả sẽ xuất hiện tại đây sau khi bạn phân tích ảnh hoặc video.</p></div>}</article></div>;
+  return <div className="history-page"><div className="main-head"><div><p className="eyebrow">LỊCH SỬ PHIÊN</p><h1>Lịch sử nhận diện</h1><p className="subhead">Tổng hợp hoạt động trong phiên hiện tại.</p></div></div><article className="panel"><div className="panel-heading"><div><h2>Các nhóm rác đã nhận diện</h2><p>{total} vật thể trong phiên này</p></div></div>{hasHistory ? <div className="history-list">{[["recycle", "Tái chế", "recycle"], ["organic", "Hữu cơ", "organic"], ["non_recyclable", "Không tái chế", "other"], ["other", "Khác", "other"]].filter(([key]) => counts[key] > 0).map(([key, name, icon]) => <div className="history-row" key={key}><span className="category-icon"><Icon name={icon} /></span><strong>{name}</strong><span>{counts[key]} vật thể</span></div>)}</div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có phiên nhận diện</strong><p>Kết quả sẽ xuất hiện tại đây sau khi bạn phân tích ảnh hoặc video.</p></div>}</article></div>;
 }
 
 const adminLinks = [["overview", "Tổng quan", "grid"], ["analytics", "Thống kê", "spark"], ["records", "Lịch sử nhận diện", "calendar"], ["models", "Model & đánh giá", "scan"], ["users", "Người dùng", "other"]];
 
 const RUN_STATUS = {
   pending: ["Đang chờ", ""],
-  running: ["Đang đánh giá", "amber"],
-  done: ["Hoàn tất", "green"],
+  running: ["Đang đánh giá", "running"],
+  done: ["Hoàn tất", "done"],
   failed: ["Thất bại", "red"],
 };
 
@@ -460,7 +459,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
     <article className="panel">
       <div className="panel-heading">
         <div><h2>Upload model mới</h2><p>File .pt của YOLO. Sau khi upload, hệ thống tự chạy đánh giá ở chế độ nền.</p></div>
-        <button className="button button-green" type="button" disabled={busy === "upload"} onClick={() => fileRef.current?.click()}>
+        <button className="button button-primary" type="button" disabled={busy === "upload"} onClick={() => fileRef.current?.click()}>
           <Icon name="upload" size={15} />{busy === "upload" ? "Đang tải lên…" : "Chọn file .pt"}
         </button>
       </div>
@@ -480,7 +479,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
               const [label, tone] = RUN_STATUS[run.status] || [run.status, ""];
               const working = run.status === "pending" || run.status === "running";
               return <tr key={run.id}>
-                <td>{run.filename}{run.is_active && <span className="pill green" style={{ marginLeft: 8 }}>Đang chạy</span>}</td>
+                <td>{run.filename}{run.is_active && <span className="pill solid" style={{ marginLeft: 8 }}>Đang chạy</span>}</td>
                 <td>
                   <span className={`pill ${tone}`}>{label}</span>
                   {run.error && <small className="run-error" title={run.error}>{run.error}</small>}
@@ -505,7 +504,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
   </>;
 }
 
-const CATEGORY_ROWS = [["recycle", "Tái chế", "green"], ["organic", "Hữu cơ", "amber"], ["non_recyclable", "Không tái chế", "gray"], ["other", "Khác", "gray"]];
+const CATEGORY_ROWS = [["recycle", "Tái chế"], ["organic", "Hữu cơ"], ["non_recyclable", "Không tái chế"], ["other", "Khác"]];
 const KIND_LABELS = { image: "Ảnh", video: "Video", camera: "Camera" };
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const PAGE_SIZE = 50;
@@ -568,9 +567,9 @@ function AdminOverview({ onShowUsers }) {
         <div className="chart-bars">{data.daily.map((day, index) => <div key={day.date} title={`${day.image} ảnh · ${day.video} video · ${day.camera} phiên camera`}><i style={{ height: `${(totals[index] / peak) * 100}%` }} /><small>{WEEKDAYS[new Date(`${day.date}T00:00`).getDay()]}</small></div>)}</div>
       </article>
       <article className="panel"><div className="panel-heading"><div><h2>Phân loại rác</h2><p>{numberText(objects)} vật thể trong {data.days} ngày</p></div></div>
-        <div className="distribution">{CATEGORY_ROWS.filter(([key]) => key !== "other" || summary.categories.other).map(([key, label, tone]) => {
+        <div className="distribution">{CATEGORY_ROWS.filter(([key]) => key !== "other" || summary.categories.other).map(([key, label]) => {
           const percent = objects ? Math.round((summary.categories[key] / objects) * 100) : 0;
-          return <div className="distribution-item" key={key}><div><span><i className={`legend-dot ${tone}-dot`} />{label}</span><b>{percent}%</b></div><div className={`distribution-bar ${tone}`}><span style={{ width: `${percent}%` }} /></div></div>;
+          return <div className="distribution-item" key={key}><div><span><i className={`legend-dot dot-${key}`} />{label}</span><b>{percent}%</b></div><div className="distribution-bar"><span className={`dot-${key}`} style={{ width: `${percent}%` }} /></div></div>;
         })}</div>
       </article>
     </div>
@@ -586,7 +585,7 @@ function UserTable({ users }) {
     <thead><tr><th>TÀI KHOẢN</th><th>VAI TRÒ</th><th>ẢNH</th><th>VIDEO</th><th>PHÚT CAMERA</th><th>VẬT THỂ</th><th>HOẠT ĐỘNG GẦN NHẤT</th><th>NGÀY TẠO</th></tr></thead>
     <tbody>{users.map((user) => <tr key={user.email}>
       <td>{user.email}</td>
-      <td><span className={`pill ${user.role === "admin" ? "green" : ""}`}>{user.role === "admin" ? "Admin" : "User"}</span></td>
+      <td><span className={`pill ${user.role === "admin" ? "solid" : ""}`}>{user.role === "admin" ? "Admin" : "User"}</span></td>
       <td>{numberText(user.images)}</td><td>{numberText(user.videos)}</td><td>{numberText(user.camera_minutes)}</td><td>{numberText(user.objects)}</td>
       <td>{timeText(user.last_active)}</td><td>{timeText(user.created_at)}</td>
     </tr>)}</tbody>
@@ -604,7 +603,7 @@ function AdminRecords() {
     {data && <UsageCards summary={data.summary} />}
     <article className="panel admin-table-panel">
       <div className="panel-heading"><div><h2>Phiên nhận diện</h2><p>Mới nhất lên đầu</p></div>
-        <span className="row-actions filter-actions">{[["", "Tất cả"], ...Object.entries(KIND_LABELS)].map(([value, label]) => <button key={value} type="button" className={`button ${kind === value ? "button-green" : "button-outline"}`} onClick={() => filter(value)}>{label}</button>)}</span>
+        <span className="row-actions filter-actions">{[["", "Tất cả"], ...Object.entries(KIND_LABELS)].map(([value, label]) => <button key={value} type="button" className={`button ${kind === value ? "button-primary" : "button-outline"}`} onClick={() => filter(value)}>{label}</button>)}</span>
       </div>
       {data && (data.items.length ? <div className="table-wrap"><table>
         <thead><tr><th>NGƯỜI DÙNG</th><th>LOẠI</th><th>VẬT THỂ</th><th>PHÂN LOẠI</th><th>THỜI LƯỢNG</th><th>FRAME</th><th>BẮT ĐẦU</th></tr></thead>
