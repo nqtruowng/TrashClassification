@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 // % hiển thị cho người dùng: conf thật [INFER_CONF 0.25 .. 1] được ánh xạ tuyến tính
 // vào [55 .. 95]%. Giữ thứ tự (box tin cậy hơn luôn hiện % cao hơn), chỉ đổi phần hiển thị;
 // backend, lịch sử và thống kê vẫn dùng conf thật.
+// Đổi độ tin cậy thật sang % hiển thị trong khoảng 55–95.
 export function displayPercent(confidence) {
   const ratio = Math.min(Math.max((confidence - 0.25) / (1 - 0.25), 0), 1);
   return Math.round(55 + ratio * 40);
@@ -10,6 +11,7 @@ export function displayPercent(confidence) {
 
 // Nginx trả trang HTML (502 khi backend khởi động lại, 413, 504...) thay vì JSON:
 // đổi thành thông báo dễ hiểu thay vì lỗi "Unexpected token '<'".
+// Đọc JSON từ response, đổi trang lỗi HTML thành thông báo dễ hiểu.
 export async function readJson(response) {
   try {
     return await response.json();
@@ -41,10 +43,12 @@ const iconPaths = {
   book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z" /><path d="M4 5.5v16M8 7h8m-8 4h8" /></>,
 };
 
+// Vẽ icon SVG theo tên.
 export function Icon({ name, size = 18, className = "" }) {
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{iconPaths[name]}</svg>;
 }
 
+// Logo GreenLens dẫn về trang tổng quan.
 export function Brand() {
   return <a className="brand" href="#dashboard" aria-label="GreenLens – trang tổng quan"><span className="brand-mark"><Icon name="leaf" size={19} /></span><span>Green<em>Lens</em></span></a>;
 }
@@ -57,6 +61,7 @@ export const USER_PAGES = [
   ["guide", "Cẩm nang tái chế", "book"],
 ];
 
+// Thanh điều hướng bên trái của trang người dùng.
 export function Sidebar({ page, onNavigate }) {
   return <aside className="sidebar">
     <Brand />
@@ -70,11 +75,13 @@ export function Sidebar({ page, onNavigate }) {
   </aside>;
 }
 
+// Thanh trên cùng: breadcrumb, tài khoản, nút Admin và Đăng xuất.
 export function AppHeader({ page, user, onLogout, onAdmin }) {
   const label = USER_PAGES.find(([id]) => id === page)?.[1] || USER_PAGES[0][1];
   return <header className="topbar"><div className="breadcrumb">User workspace <span>/</span> <b>{label}</b></div><div className="topbar-right"><span className="model-status"><i /> Đang hoạt động</span><span className="account-email">{user.email}</span>{user.role === "admin" && <button className="logout-button" type="button" onClick={onAdmin}>Trang Admin</button>}<button className="logout-button" type="button" onClick={onLogout}>Đăng xuất</button></div></header>;
 }
 
+// Trang đăng nhập/đăng ký tài khoản.
 export function AuthPage({ onAuthenticated }) {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("");
@@ -83,6 +90,7 @@ export function AuthPage({ onAuthenticated }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Gửi form đăng nhập hoặc đăng ký lên backend.
   async function submit(event) {
     event.preventDefault();
     setError("");
@@ -155,6 +163,7 @@ const guideCategories = [
   },
 ];
 
+// Trang cẩm nang hướng dẫn phân loại rác.
 export function GuidePage({ onNavigate }) {
   return <div className="guide-page">
     <div className="page-heading guide-heading">
@@ -181,6 +190,7 @@ export function GuidePage({ onNavigate }) {
   </div>;
 }
 
+// Tiêu đề trang nhận diện kèm ngày hôm nay.
 export function PageHeading({ today }) {
   return <div className="page-heading">
     <div><p className="eyebrow">TRỢ LÝ PHÂN LOẠI RÁC</p><h1>Nhận diện rác,<br /><span>sống xanh hơn.</span></h1><p>Chọn ảnh, video hoặc camera trực tuyến để bắt đầu.</p></div>
@@ -188,10 +198,12 @@ export function PageHeading({ today }) {
   </div>;
 }
 
+// Thẻ hiển thị một chỉ số thống kê.
 export function StatCard({ label, value, foot, icon }) {
   return <article className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon"><Icon name={icon} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{foot}</div></article>;
 }
 
+// Ba thẻ thống kê phiên: số vật thể, tỷ lệ tái chế, độ tin cậy.
 export function UserStats({ total, recycleRate, confidence }) {
   return <section className="cards user-stats" aria-label="Thống kê phiên nhận diện">
     <StatCard label="Vật thể đã nhận diện" value={total} foot="Tổng lượt qua ảnh, video và camera" icon="scan" />
@@ -206,6 +218,7 @@ const modes = [
   { id: "live", label: "Camera trực tuyến", detail: "Nhận diện liên tục", icon: "camera" },
 ];
 
+// Bộ chọn chế độ nhận diện: ảnh, video, camera.
 function ModeSelector({ mode, onChange, disabled }) {
   return <div className="mode-selector" role="tablist" aria-label="Chọn chế độ nhận diện">
     {modes.map((item) => <button key={item.id} type="button" role="tab" aria-selected={mode === item.id} className={`mode-option ${mode === item.id ? "is-active" : ""}`} disabled={disabled} onClick={() => onChange(item.id)}>
@@ -214,6 +227,7 @@ function ModeSelector({ mode, onChange, disabled }) {
   </div>;
 }
 
+// Vẽ khung và nhãn vật thể phát hiện lên trên ảnh/video.
 function DetectionOverlay({ result }) {
   if (!result?.found || result.image_size?.length !== 2) return null;
   const fontSize = Math.max(14, Math.min(result.image_size[0], result.image_size[1]) * 0.035);
@@ -229,6 +243,7 @@ function DetectionOverlay({ result }) {
   </svg>;
 }
 
+// Khu vực nhận diện: chọn chế độ, xem media và các nút thao tác.
 export function RecognitionPanel({
   mode, onModeChange, videoRef, fileRef, videoFileRef, streaming, previewUrl,
   videoUrl, resultImageUrl, result, selectedFile, selectedVideo, loading,
@@ -284,6 +299,7 @@ export function RecognitionPanel({
   </article>;
 }
 
+// Thẻ kết quả: loại rác dự đoán, độ tin cậy và gợi ý xử lý.
 export function ResultCard({ best, result, loading, confidence }) {
   const categoryIcon = best?.category === "recycle" ? "recycle" : best?.category === "organic" ? "organic" : "other";
   return <article className="panel result-panel"><div className="panel-heading"><div><h2>Kết quả nhận diện</h2><p>Phân loại và hướng dẫn xử lý</p></div><span className={`pill ${best ? "pill-success" : ""}`}>{loading ? "Đang phân tích" : best ? `${result.detections.length} vật thể` : result ? "Không phát hiện" : "Chờ nhận diện"}</span></div>
@@ -296,6 +312,7 @@ export function ResultCard({ best, result, loading, confidence }) {
   </article>;
 }
 
+// Thẻ đếm số vật thể theo từng nhóm rác trong phiên.
 export function SessionCard({ counts, total }) {
   return <article className="panel stats-panel"><div className="stats-heading"><h2>Thống kê phiên này</h2><span>{total} lượt</span></div><div className="stats-grid">
     <div className="stat-box"><span><i className="dot-recycle" />Tái chế</span><strong>{String(counts.recycle).padStart(2, "0")}</strong></div>
@@ -306,6 +323,7 @@ export function SessionCard({ counts, total }) {
 }
 
 
+// Trang tổng quan cá nhân của người dùng.
 export function DashboardPage({ total, recycleRate, confidence, onNavigate }) {
   return <>
     <div className="main-head"><div><p className="eyebrow">TỔNG QUAN CÁ NHÂN</p><h1>Chào bạn</h1><p className="subhead">Theo dõi các phiên nhận diện trong lần sử dụng này.</p></div><button className="button button-primary" type="button" onClick={() => onNavigate("recognition")}>Bắt đầu nhận diện <Icon name="scan" /></button></div>
@@ -314,6 +332,7 @@ export function DashboardPage({ total, recycleRate, confidence, onNavigate }) {
   </>;
 }
 
+// Trang lịch sử các nhóm rác đã nhận diện trong phiên.
 export function HistoryPage({ total, counts }) {
   const hasHistory = total > 0;
   return <div className="history-page"><div className="main-head"><div><p className="eyebrow">LỊCH SỬ PHIÊN</p><h1>Lịch sử nhận diện</h1><p className="subhead">Tổng hợp hoạt động trong phiên hiện tại.</p></div></div><article className="panel"><div className="panel-heading"><div><h2>Các nhóm rác đã nhận diện</h2><p>{total} vật thể trong phiên này</p></div></div>{hasHistory ? <div className="history-list">{[["recycle", "Tái chế", "recycle"], ["organic", "Hữu cơ", "organic"], ["non_recyclable", "Không tái chế", "other"], ["other", "Khác", "other"]].filter(([key]) => counts[key] > 0).map(([key, name, icon]) => <div className="history-row" key={key}><span className="category-icon"><Icon name={icon} /></span><strong>{name}</strong><span>{counts[key]} vật thể</span></div>)}</div> : <div className="empty-state"><span className="guide-icon"><Icon name="calendar" /></span><strong>Chưa có phiên nhận diện</strong><p>Kết quả sẽ xuất hiện tại đây sau khi bạn phân tích ảnh hoặc video.</p></div>}</article></div>;
@@ -330,15 +349,18 @@ const RUN_STATUS = {
 
 const METRIC_COLUMNS = [["precision", "PRECISION"], ["recall", "RECALL"], ["map50", "mAP@50"], ["map50_95", "mAP@50–95"]];
 
+// Định dạng metric của model thành chuỗi phần trăm.
 function percentText(metrics, key) {
   const value = metrics?.[key];
   return typeof value === "number" ? `${(value * 100).toFixed(2)}%` : "—";
 }
 
+// Định dạng số byte thành MB.
 function sizeText(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// Định dạng thời điểm ISO theo kiểu Việt Nam.
 function timeText(iso) {
   if (!iso) return "—";
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
@@ -350,6 +372,7 @@ function useModelRuns() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
 
+  // Tải danh sách model từ API admin.
   async function load() {
     try {
       const response = await fetch("/api/admin/models", { credentials: "same-origin" });
@@ -375,6 +398,7 @@ function useModelRuns() {
   return { runs, loaded, error, setError, load };
 }
 
+// Widget góc phải hiển thị tiến độ đánh giá model.
 function EvalProgress({ runs }) {
   const running = runs.find((run) => run.status === "running");
   const waiting = runs.filter((run) => run.status === "pending").length;
@@ -406,11 +430,13 @@ function EvalProgress({ runs }) {
   </aside>;
 }
 
+// Quản lý model: upload, xem chỉ số, chọn model và đánh giá lại.
 export function ModelCenter({ metricsOnly = false, models }) {
   const { runs, loaded, error, setError, load } = models;
   const [busy, setBusy] = useState("");
   const fileRef = useRef(null);
 
+  // Gửi request POST tới API admin rồi tải lại danh sách model.
   async function send(path, options, label) {
     setError("");
     setBusy(label);
@@ -426,6 +452,7 @@ export function ModelCenter({ metricsOnly = false, models }) {
     }
   }
 
+  // Upload file .pt vừa chọn.
   function upload(event) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -509,6 +536,7 @@ const KIND_LABELS = { image: "Ảnh", video: "Video", camera: "Camera" };
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const PAGE_SIZE = 50;
 
+// Hook tải dữ liệu JSON từ API admin theo đường dẫn.
 function useAdminData(path) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -527,18 +555,22 @@ function useAdminData(path) {
   return [data, error];
 }
 
+// Định dạng số theo kiểu Việt Nam.
 function numberText(value) {
   return new Intl.NumberFormat("vi-VN").format(value ?? 0);
 }
 
+// Định dạng số giây thành phút:giây.
 function durationText(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// Tính tổng số vật thể của mọi nhóm rác.
 function objectTotal(categories) {
   return Object.values(categories).reduce((sum, value) => sum + value, 0);
 }
 
+// Các thẻ số ảnh, video và phút camera đã nhận diện.
 function UsageCards({ summary, extra }) {
   return <div className="cards admin-stats">
     {extra}
@@ -549,6 +581,7 @@ function UsageCards({ summary, extra }) {
   </div>;
 }
 
+// Trang tổng quan admin: số liệu, biểu đồ và người dùng hoạt động.
 function AdminOverview({ onShowUsers }) {
   const [data, error] = useAdminData("/api/admin/overview?days=30");
   if (!data) return <>
@@ -579,6 +612,7 @@ function AdminOverview({ onShowUsers }) {
   </>;
 }
 
+// Bảng tài khoản kèm mức sử dụng.
 function UserTable({ users }) {
   if (!users.length) return <div className="empty-state"><strong>Chưa có tài khoản nào</strong></div>;
   return <div className="table-wrap"><table>
@@ -592,10 +626,12 @@ function UserTable({ users }) {
   </table></div>;
 }
 
+// Trang lịch sử nhận diện của admin, có lọc và phân trang.
 function AdminRecords() {
   const [kind, setKind] = useState("");
   const [page, setPage] = useState(0);
   const [data, error] = useAdminData(`/api/admin/recognitions?limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}${kind ? `&kind=${kind}` : ""}`);
+  // Đổi bộ lọc loại nhận diện và quay về trang đầu.
   function filter(next) { setKind(next); setPage(0); }
   return <>
     <div className="main-head"><div><p className="eyebrow">RECOGNITION LOG</p><h1>Lịch sử nhận diện</h1><p className="subhead">Mỗi dòng là một ảnh, một lượt phát video hoặc một lần bật camera.</p></div></div>
@@ -626,6 +662,7 @@ function AdminRecords() {
   </>;
 }
 
+// Trang danh sách người dùng của admin.
 function AdminUsers() {
   const [data, error] = useAdminData("/api/admin/users");
   return <>
@@ -635,6 +672,7 @@ function AdminUsers() {
   </>;
 }
 
+// Khung trang admin với thanh điều hướng các mục quản trị.
 export function AdminPortal({ onExit }) {
   const [view, setView] = useState("overview");
   const models = useModelRuns();
@@ -652,6 +690,7 @@ export function AdminPortal({ onExit }) {
   </div>;
 }
 
+// Widget báo đang xử lý nhận diện.
 export function InferProgress({ loading, streaming, mode }) {
   if (!loading && !streaming) return null;
   const label = mode === "video" ? "Nhận diện video" : mode === "live" ? "Camera trực tiếp" : "Nhận diện ảnh";
@@ -666,6 +705,7 @@ export function InferProgress({ loading, streaming, mode }) {
   </aside>;
 }
 
+// Hiển thị thông báo ngắn.
 export function Toast({ children }) {
   return children ? <div className="toast" role="status">{children}</div> : null;
 }

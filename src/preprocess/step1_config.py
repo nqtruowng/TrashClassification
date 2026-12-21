@@ -73,11 +73,9 @@ def resolve_path(value, root, location):
 
 
 def load_configuration(config_path="configs/dataset.yaml", *, project_root=PROJECT_ROOT):
-    """Bước 1: kiểm tra nguồn YOLO, mapping và tỷ lệ train/test/val.
-
-    Đối chiếu lớp với YAML gốc nếu có; trả về cấu hình và các cảnh báo.
-    Chỉ xác nhận quy tắc hợp lệ, chưa kiểm kê ảnh hay chia dữ liệu.
-    """
+    """Bước 1: kiểm tra nguồn YOLO, mapping và tỷ lệ train/test/val."""
+    # Đối chiếu lớp với YAML gốc nếu có; trả về cấu hình và các cảnh báo.
+    # Chỉ xác nhận quy tắc hợp lệ, chưa kiểm kê ảnh hay chia dữ liệu.
     root = project_root.resolve()
     config = read_yaml(root / config_path)
     fields(config, "config", ("schema_version", "classes", "seed", "split", "sources"))
@@ -142,10 +140,8 @@ def artifact_path(config, name, root):
 
 
 def write_report(config, warnings, config_path, *, project_root=PROJECT_ROOT):
-    """Ghi kết quả bước 1, phiên bản môi trường và checksum vào config-check.json.
-
-    Chỉ chạy khi có --report; cập nhật cùng file, không sao chép code hoặc dataset.
-    """
+    """Ghi kết quả bước 1, phiên bản môi trường và checksum vào config-check.json."""
+    # Chỉ chạy khi có --report; cập nhật cùng file, không sao chép code hoặc dataset.
     root = project_root.resolve()
     output = artifact_path(config, "config-check.json", root)
     inputs = [root / config_path, root / "main.py", root / "src/preprocess/step1_config.py",

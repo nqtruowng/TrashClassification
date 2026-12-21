@@ -55,6 +55,7 @@ def evaluate(
 
 
 def main():
+    """Đánh giá model cấu hình sẵn từ CLI và in các metric."""
     result = evaluate((ROOT / MODEL_PATH).resolve(), TEST_DATA, device=0)
     print(f"Precision:    {result['precision']:.4f}")
     print(f"Recall:       {result['recall']:.4f}")

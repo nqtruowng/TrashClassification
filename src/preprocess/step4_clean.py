@@ -33,11 +33,9 @@ def orient_box(box, orientation):
 
 
 def inspect_for_cleaning(row, local, images_dir):
-    """Giải mã ảnh, tính hash và thumbnail; chỉ ghi bản PNG nếu cần chuẩn hóa.
-
-    Lỗi đã biết ở bước 3 bị loại ngay. File mới phát hiện lỗi cũng không được nhận.
-    Thumbnail chỉ dùng tìm gần trùng; ảnh đầu ra giữ nguyên kích thước/tỷ lệ.
-    """
+    """Giải mã ảnh, tính hash và thumbnail; chỉ ghi bản PNG nếu cần chuẩn hóa."""
+    # Lỗi đã biết ở bước 3 bị loại ngay. File mới phát hiện lỗi cũng không được nhận.
+    # Thumbnail chỉ dùng tìm gần trùng; ảnh đầu ra giữ nguyên kích thước/tỷ lệ.
     result = {"image_id": row["image_id"], "source_dataset": row["source_dataset"],
               "original_path": row["original_path"], "decision": "keep", "reasons": []}
     if row["record_type"] != "image" or row["image_status"] == "decode_error":
@@ -77,12 +75,10 @@ def inspect_for_cleaning(row, local, images_dir):
 
 
 def verify_near_copy(left, right, paths):
-    """Xác nhận bản gần như giống hệt bằng pixel toàn ảnh, không chỉ bằng dHash.
-
-    Đưa về kích thước nhỏ hơn chỉ để so sánh: MAE <= 2/255, RMS <= 4/255,
-    tối đa 1% mẫu kênh màu lệch hơn 16/255. Ảnh đầu ra không bị resize.
-    Cặp chưa đạt chỉ được gom nhóm để tránh leakage; trả cả số đo để truy vết.
-    """
+    """Xác nhận bản gần như giống hệt bằng pixel toàn ảnh, không chỉ bằng dHash."""
+    # Đưa về kích thước nhỏ hơn chỉ để so sánh: MAE <= 2/255, RMS <= 4/255,
+    # tối đa 1% mẫu kênh màu lệch hơn 16/255. Ảnh đầu ra không bị resize.
+    # Cặp chưa đạt chỉ được gom nhóm để tránh leakage; trả cả số đo để truy vết.
     with Image.open(paths[left["image_id"]]) as image:
         a = normalize_image(image)
     with Image.open(paths[right["image_id"]]) as image:
@@ -105,12 +101,10 @@ def verify_near_copy(left, right, paths):
 
 
 def group_duplicates(records, rows, paths):
-    """Gom trùng pixel và ứng viên gần trùng; giữ cạnh bằng chứng cho báo cáo.
-
-    Chỉ mục 5 phần của dHash tìm đủ các cặp cách nhau tối đa 4 bit. Kiểm tra
-    thêm tỷ lệ ảnh và sai khác thumbnail; bỏ tìm gần trùng với ảnh gần đơn sắc.
-    Hai hệ nhóm riêng: nhóm xóa bản sao và nhóm rộng hơn để chia tập an toàn.
-    """
+    """Gom trùng pixel và ứng viên gần trùng; giữ cạnh bằng chứng cho báo cáo."""
+    # Chỉ mục 5 phần của dHash tìm đủ các cặp cách nhau tối đa 4 bit. Kiểm tra
+    # thêm tỷ lệ ảnh và sai khác thumbnail; bỏ tìm gần trùng với ảnh gần đơn sắc.
+    # Hai hệ nhóm riêng: nhóm xóa bản sao và nhóm rộng hơn để chia tập an toàn.
     parent = list(range(len(records)))
     copies = list(range(len(records)))
 
@@ -192,11 +186,9 @@ def group_duplicates(records, rows, paths):
 
 
 def run_clean(config, warnings, *, project_root=PROJECT_ROOT):
-    """Chạy bước 4 vào artifacts/clean, chỉ giữ ảnh có nhãn nguồn hợp lệ và không trùng.
-
-    Giữ raw-data bất biến; ảnh lỗi không có trong annotations đầu ra. Chỉ lưu ảnh
-    chuẩn hóa nếu thực sự thay đổi. Thư mục tạm thay kết quả cũ khi hoàn tất.
-    """
+    """Chạy bước 4 vào artifacts/clean, chỉ giữ ảnh có nhãn nguồn hợp lệ và không trùng."""
+    # Giữ raw-data bất biến; ảnh lỗi không có trong annotations đầu ra. Chỉ lưu ảnh
+    # chuẩn hóa nếu thực sự thay đổi. Thư mục tạm thay kết quả cũ khi hoàn tất.
     root = project_root.resolve()
     annotations = artifact_path(config, "annotations.jsonl", root)
     remap_summary = artifact_path(config, "remap-summary.json", root)

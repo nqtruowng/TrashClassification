@@ -43,10 +43,12 @@ SECRET = "k" * 32
 
 
 def build(**overrides) -> Settings:
+    """Tạo Settings từ tham số truyền vào, bỏ qua file .env."""
     return Settings(_env_file=None, jwt_secret_key=SECRET, **overrides)
 
 
 def rejects(label: str, **overrides) -> None:
+    """Khẳng định Settings từ chối bộ tham số không hợp lệ."""
     try:
         build(**overrides)
     except ValidationError:
@@ -55,6 +57,7 @@ def rejects(label: str, **overrides) -> None:
 
 
 def check_settings() -> None:
+    """Kiểm tra Settings parse, ép kiểu và validate đúng."""
     config = build(admin_emails=" A@x.com , b@X.COM ,, ")
     assert config.admin_emails == {"a@x.com", "b@x.com"}, config.admin_emails
     assert config.environment == "local"
@@ -93,8 +96,9 @@ def from_env(**env) -> Settings:
 
 
 def check_settings_from_env() -> None:
-    """Đường env khác đường init kwargs — pydantic-settings parse kiểu phức tạp
-    bằng JSON ở đây, nên ADMIN_EMAILS phải được test qua env mới có giá trị."""
+    """Kiểm tra Settings đọc đúng từ biến môi trường (ADMIN_EMAILS dạng CSV, coerce, validate)."""
+    # Đường env khác đường init kwargs — pydantic-settings parse kiểu phức tạp
+    # bằng JSON ở đây, nên ADMIN_EMAILS phải được test qua env mới có giá trị.
     assert from_env(ADMIN_EMAILS="A@x.com, b@X.COM ,,").admin_emails == {"a@x.com", "b@x.com"}
     assert from_env(ADMIN_EMAILS="solo@x.com").admin_emails == {"solo@x.com"}
     assert from_env(ADMIN_EMAILS="").admin_emails == set()
@@ -128,6 +132,7 @@ def check_settings_from_env() -> None:
 
 
 def check_upload_filename() -> None:
+    """Kiểm tra chỉ nhận file .pt và bỏ đường dẫn do client gửi."""
     assert safe_model_filename("best.pt") == "best.pt"
     assert safe_model_filename("BEST.PT") == "BEST.PT"
     # Thành phần đường dẫn do client gửi bị bỏ, chỉ giữ tên file.
@@ -146,6 +151,7 @@ def check_upload_filename() -> None:
 
 def check_weights_path() -> None:
     # storage_key do server sinh ra, nên file luôn nằm trong thư mục upload.
+    """Kiểm tra đường dẫn weights không thoát khỏi thư mục upload."""
     run = ModelRun(filename="../../evil.pt", storage_key="deadbeef.pt", size_bytes=1, uploaded_by="a@b.c")
     path = weights_path(run).resolve()
     assert path.parent == settings.model_upload_dir.resolve(), path
@@ -154,10 +160,12 @@ def check_weights_path() -> None:
 
 
 def check_free_storage_key() -> None:
+    """Kiểm tra storage_key giữ tên gốc và thêm hậu tố khi trùng."""
     import tempfile
 
     class FakeSession:  # storage_key đã có trong DB = {"db.pt"}
         def scalar(self, stmt):
+            """Giả lập truy vấn DB: chỉ storage_key 'db.pt' đã tồn tại."""
             return "id" if "db.pt" in stmt.compile().params.values() else None
 
     original = settings.model_upload_dir
@@ -178,6 +186,7 @@ def check_free_storage_key() -> None:
 
 
 def check_recognitions() -> None:
+    """Kiểm tra ghi và thống kê lịch sử nhận diện trên database thật."""
     if not SELFCHECK_DB:
         print("bỏ  recognitions: chưa set SELFCHECK_DATABASE_URL")
         return
@@ -189,6 +198,7 @@ def check_recognitions() -> None:
             session.commit()
 
         def det(category, track_id=None):
+            """Tạo detection giả với nhóm rác và track_id."""
             return {"category": category, "track_id": track_id}
 
         video, camera = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
@@ -236,6 +246,7 @@ def check_recognitions() -> None:
 
 
 def check_eval_progress() -> None:
+    """Kiểm tra phần trăm, thời gian đã chạy và ETA của job eval."""
     import time
 
     assert eval_progress("missing") is None
@@ -250,7 +261,9 @@ def check_eval_progress() -> None:
 
 
 def check_registration_rules() -> None:
+    """Kiểm tra quy tắc đăng ký cho tài khoản thường và admin."""
     def ok(account: str, password: str) -> bool:
+        """Trả True nếu cặp tài khoản/mật khẩu được phép đăng ký."""
         return registration_error(Credentials(email=account, password=password)) is None
 
     assert ok("abcd", "Abc123") and ok("Truong99", "xY9abc")

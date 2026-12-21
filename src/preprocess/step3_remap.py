@@ -21,11 +21,9 @@ def source_path(local, relative):
 
 
 def audit_class_order(rows, sources):
-    """Đối chiếu ID trong manifest với tiền tố tên ảnh của nguồn YOLO chưa xác minh.
-
-    Đây là kiểm tra tính nhất quán, không thay thế việc xem ảnh hoặc metadata gốc.
-    Dừng nếu tên lớp trong cấu hình đổi hoặc tiền tố rõ ràng mâu thuẫn ID nhãn.
-    """
+    """Đối chiếu ID trong manifest với tiền tố tên ảnh của nguồn YOLO chưa xác minh."""
+    # Đây là kiểm tra tính nhất quán, không thay thế việc xem ảnh hoặc metadata gốc.
+    # Dừng nếu tên lớp trong cấu hình đổi hoặc tiền tố rõ ràng mâu thuẫn ID nhãn.
     audit = {sid: {"class_names": s["class_names"], "matched": 0, "unmatched_filename": 0,
                    "without_valid_objects": 0, "examples": {}}
              for sid, s in sources.items() if not s["class_order_verified"]}
@@ -56,10 +54,8 @@ def audit_class_order(rows, sources):
 
 
 def remap_record(row, source, classes, root):
-    """Ánh xạ box YOLO sang lớp đích, giữ nhãn gốc và lý do phải kiểm tra tiếp.
-
-    Nhãn thiếu/rỗng không trở thành background; không tự xác nhận nhãn nguồn.
-    """
+    """Ánh xạ box YOLO sang lớp đích, giữ nhãn gốc và lý do phải kiểm tra tiếp."""
+    # Nhãn thiếu/rỗng không trở thành background; không tự xác nhận nhãn nguồn.
     local = (root / source["local_root"]).resolve()
     record = {**row, "original_annotation_status": row["annotation_status"],
               "source_classes": json.loads(row["source_classes"] or "[]"),
@@ -128,11 +124,9 @@ def remap_entry(arguments):
 
 
 def run_remap(config, warnings, *, project_root=PROJECT_ROOT):
-    """Đọc manifest bước 2, remap vào một JSONL và xuất thống kê cùng checksum.
-
-    Các hàng đợi được lọc bằng annotation_status trong cùng file để tránh bản sao.
-    Giữ split gốc của nguồn; chưa chia train/val hoặc xuất dữ liệu train.
-    """
+    """Đọc manifest bước 2, remap vào một JSONL và xuất thống kê cùng checksum."""
+    # Các hàng đợi được lọc bằng annotation_status trong cùng file để tránh bản sao.
+    # Giữ split gốc của nguồn; chưa chia train/val hoặc xuất dữ liệu train.
     root = project_root.resolve()
     manifest = artifact_path(config, "manifest.csv", root)
     inventory_path = artifact_path(config, "inventory-summary.json", root)

@@ -18,12 +18,10 @@ SPLIT_FIELDS = ("image_id", "source_dataset", "original_path", "original_split",
 
 
 def assign_groups(rows, ratios, seed):
-    """Chia nguyên nhóm; ưu tiên nhóm lớn, rồi lớp hiếm, phá hòa bằng seed.
-
-    Làm tròn tổng ảnh bằng phần dư lớn nhất. Chọn tập còn chỗ và giảm sai lệch
-    bình phương theo nguồn và nguồn × lớp (mỗi ảnh tính một lần mỗi lớp).
-    Nếu nhóm không vừa tập nào, cho phép lệch số lượng thay vì tách nhóm.
-    """
+    """Chia nguyên nhóm; ưu tiên nhóm lớn, rồi lớp hiếm, phá hòa bằng seed."""
+    # Làm tròn tổng ảnh bằng phần dư lớn nhất. Chọn tập còn chỗ và giảm sai lệch
+    # bình phương theo nguồn và nguồn × lớp (mỗi ảnh tính một lần mỗi lớp).
+    # Nếu nhóm không vừa tập nào, cho phép lệch số lượng thay vì tách nhóm.
     totals, groups = Counter(), defaultdict(Counter)
     sizes = Counter()
     for row in rows:
@@ -64,11 +62,9 @@ def assign_groups(rows, ratios, seed):
 
 
 def run_split(config, warnings, *, project_root=PROJECT_ROOT):
-    """Đọc clean có checksum hợp lệ, kiểm tra leakage và ghi manifest chia tập.
-
-    Dùng nhãn nguồn sẵn có theo yêu cầu; giữ trạng thái chưa duyệt. Không sao chép
-    ảnh/box và không xuất dataset train: manifest liên kết tới clean qua image_id.
-    """
+    """Đọc clean có checksum hợp lệ, kiểm tra leakage và ghi manifest chia tập."""
+    # Dùng nhãn nguồn sẵn có theo yêu cầu; giữ trạng thái chưa duyệt. Không sao chép
+    # ảnh/box và không xuất dataset train: manifest liên kết tới clean qua image_id.
     root = project_root.resolve()
     clean = artifact_path(config, "clean/annotations.jsonl", root)
     clean_summary = artifact_path(config, "clean/summary.json", root)

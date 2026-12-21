@@ -97,11 +97,13 @@ def record_recognition(user_id: str, kind: str, session_id: str, detections: lis
 
 
 def _camera_seconds():
+    """Biểu thức SQL tính tổng số giây bật camera."""
     seconds = func.extract("epoch", Recognition.last_frame_at - Recognition.started_at)
     return func.coalesce(func.sum(seconds).filter(Recognition.kind == "camera"), 0)
 
 
 def _objects():
+    """Biểu thức SQL tính tổng số vật thể của một phiên."""
     return Recognition.recycle + Recognition.organic + Recognition.non_recyclable + Recognition.other
 
 
@@ -162,6 +164,7 @@ def user_stats(session: Session, limit: int | None = None) -> list[dict]:
 
 
 def weights_path(run: ModelRun) -> Path:
+    """Trả đường dẫn file weights của một model đã upload."""
     return settings.model_upload_dir / run.storage_key
 
 
@@ -182,6 +185,7 @@ def eval_progress(run_id: str) -> dict | None:
 
 
 def public_run(run: ModelRun) -> dict:
+    """Chuyển ModelRun thành dict trả về cho frontend."""
     return {
         "id": run.id,
         "filename": run.filename,
@@ -206,10 +210,8 @@ def safe_model_filename(raw: str | None) -> str:
 
 
 def free_storage_key(name: str, session: Session) -> str:
-    """Giữ tên gốc; trùng file trên đĩa hoặc bản ghi trong DB thì thêm -1, -2, ...
-
-    models/ còn chứa file admin tự để sẵn, nên không bao giờ được ghi đè file đã có.
-    """
+    """Giữ tên gốc; trùng file trên đĩa hoặc bản ghi trong DB thì thêm -1, -2, ..."""
+    # models/ còn chứa file admin tự để sẵn, nên không bao giờ được ghi đè file đã có.
     stem, suffix = Path(name).stem, Path(name).suffix
     key, i = name, 0
     while (settings.model_upload_dir / key).exists() or session.scalar(
@@ -221,10 +223,8 @@ def free_storage_key(name: str, session: Session) -> str:
 
 
 def active_model(session: Session) -> tuple[Path, str] | None:
-    """(đường dẫn weights, tên hiển thị) của model đang được chọn, nếu file còn.
-
-    Trả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key (có thể có hậu tố -1, -2).
-    """
+    """(đường dẫn weights, tên hiển thị) của model đang được chọn, nếu file còn."""
+    # Trả tên gốc để /health hiện "best-new.pt" chứ không phải storage_key (có thể có hậu tố -1, -2).
     run = session.scalar(select(ModelRun).where(ModelRun.is_active.is_(True)))
     if run is None:
         return None
@@ -283,11 +283,9 @@ async def upload_model(
     session: Session = Depends(get_session),
     admin: User = Depends(require_admin),
 ):
-    """Nhận file .pt dạng application/octet-stream rồi xếp job đánh giá chạy nền.
-
-    File .pt là pickle của torch — nạp nó tức là chạy code trong file. Chỉ admin
-    gọi được endpoint này, nên weights được tin ở mức "admin tin nó".
-    """
+    """Nhận file .pt dạng application/octet-stream rồi xếp job đánh giá chạy nền."""
+    # File .pt là pickle của torch — nạp nó tức là chạy code trong file. Chỉ admin
+    # gọi được endpoint này, nên weights được tin ở mức "admin tin nó".
     name = safe_model_filename(filename)
     settings.model_upload_dir.mkdir(parents=True, exist_ok=True)
     storage_key = free_storage_key(name, session)
@@ -330,6 +328,7 @@ async def upload_model(
 
 @router.get("/overview")
 def overview(request: Request, days: int = Query(30, ge=1, le=365), session: Session = Depends(get_session)):
+    """Thống kê tổng quan cho admin: số liệu, biểu đồ 7 ngày và top người dùng."""
     now = datetime.now(timezone.utc)
     local_day = func.date(func.timezone(LOCAL_TZ, Recognition.started_at))
     today = session.scalar(select(func.date(func.timezone(LOCAL_TZ, func.now()))))
@@ -360,6 +359,7 @@ def list_recognitions(
     offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
 ):
+    """Danh sách phiên nhận diện có phân trang, lọc theo loại."""
     query = select(Recognition, User.email).join(User, User.id == Recognition.user_id)
     if kind:
         query = query.where(Recognition.kind == kind)
@@ -384,17 +384,20 @@ def list_recognitions(
 # ponytail: trả toàn bộ user một lần, thêm limit/offset khi vượt vài nghìn tài khoản.
 @router.get("/users")
 def list_users(session: Session = Depends(get_session)):
+    """Danh sách mọi tài khoản kèm mức sử dụng."""
     return {"users": user_stats(session)}
 
 
 @router.get("/models")
 def list_models(session: Session = Depends(get_session)):
+    """Danh sách model đã upload, mới nhất lên đầu."""
     runs = session.scalars(select(ModelRun).order_by(ModelRun.created_at.desc())).all()
     return {"runs": [public_run(run) for run in runs]}
 
 
 @router.post("/models/{run_id}/reeval", status_code=status.HTTP_202_ACCEPTED)
 def reevaluate_model(run_id: str, session: Session = Depends(get_session)):
+    """Xếp lại job đánh giá cho một model đã upload."""
     run = session.get(ModelRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy model.")

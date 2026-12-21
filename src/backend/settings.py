@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _split_emails(value: object) -> object:
-    """ADMIN_EMAILS là danh sách cách nhau bằng dấu phẩy, không phải JSON."""
+    """Tách chuỗi ADMIN_EMAILS (cách nhau bằng dấu phẩy) thành tập email chữ thường."""
     if isinstance(value, str):
         return {email.strip().lower() for email in value.split(",") if email.strip()}
     return value
@@ -61,6 +61,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_cloud(self) -> "Settings":
+        """Bắt buộc AUTH_COOKIE_SECURE=true khi chạy ở môi trường cloud."""
         if self.environment == "cloud" and not self.auth_cookie_secure:
             raise ValueError(
                 "ENVIRONMENT=cloud yêu cầu AUTH_COOKIE_SECURE=true "

@@ -50,6 +50,7 @@ class Credentials(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
+        """Bỏ khoảng trắng và chuyển tên tài khoản về chữ thường."""
         return value.strip().lower()
 
 
@@ -72,11 +73,13 @@ def registration_error(credentials: Credentials) -> str | None:
 
 
 def get_session():
+    """Cấp một phiên DB cho mỗi request và tự đóng khi xong."""
     with SessionLocal() as session:
         yield session
 
 
 def create_access_token(user: User) -> str:
+    """Tạo JWT truy cập có thời hạn cho người dùng."""
     now = datetime.now(timezone.utc)
     return jwt.encode(
         {
@@ -97,6 +100,7 @@ def get_current_user(
     authorization: Annotated[str | None, Header()] = None,
     session: Session = Depends(get_session),
 ) -> User:
+    """Lấy người dùng hiện tại từ JWT trong cookie hoặc header Bearer."""
     token = access_cookie
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
@@ -116,6 +120,7 @@ def get_current_user(
 
 
 def role_for(email: str) -> str:
+    """Trả vai trò admin nếu email nằm trong ADMIN_EMAILS, ngược lại là user."""
     return "admin" if email.strip().lower() in settings.admin_emails else "user"
 
 
@@ -127,6 +132,7 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 
 def register_user(session: Session, credentials: Credentials) -> User:
+    """Kiểm tra quy tắc đăng ký rồi tạo tài khoản với mật khẩu đã băm."""
     if error := registration_error(credentials):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error)
     user = User(
@@ -145,6 +151,7 @@ def register_user(session: Session, credentials: Credentials) -> User:
 
 
 def authenticate_user(session: Session, credentials: Credentials) -> User:
+    """Xác thực tài khoản và mật khẩu khi đăng nhập."""
     user = session.scalar(select(User).where(User.email == str(credentials.email)))
     if not user or not password_hash.verify(credentials.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tài khoản hoặc mật khẩu không chính xác.")
@@ -152,4 +159,5 @@ def authenticate_user(session: Session, credentials: Credentials) -> User:
 
 
 def public_user(user: User) -> dict[str, str]:
+    """Trả thông tin người dùng an toàn để gửi về client."""
     return {"id": user.id, "email": user.email, "role": user.role}

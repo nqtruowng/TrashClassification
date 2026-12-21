@@ -36,6 +36,7 @@ from src.backend.settings import settings
 
 
 def category_for(class_name: str) -> tuple[str, str, str]:
+    """Ánh xạ tên lớp của model sang nhóm rác, nhãn tiếng Việt và gợi ý xử lý."""
     name = class_name.casefold()
     if "biodegradable" in name:
         return "organic", "Phân hủy sinh học", "Có thể cho vào thùng rác hữu cơ hoặc ủ compost."
@@ -56,7 +57,8 @@ MAX_TRACKERS = 256
 
 
 def tracker_for(session_id: str) -> BYTETracker:
-    """Chỉ gọi từ event loop (không phải threadpool) nên không cần lock."""
+    """Lấy hoặc tạo tracker cho phiên video, bỏ phiên cũ nhất khi vượt giới hạn."""
+    # Chỉ gọi từ event loop (không phải threadpool) nên không cần lock.
     tracker = _trackers.pop(session_id, None) or BYTETracker(TRACKER_CFG)
     _trackers[session_id] = tracker
     while len(_trackers) > MAX_TRACKERS:
@@ -67,6 +69,7 @@ def tracker_for(session_id: str) -> BYTETracker:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Cấu hình đã được Settings kiểm tra lúc import, không cần validate lại ở đây.
+    """Khởi tạo DB, chọn thiết bị và nạp model đang được chọn khi backend khởi động."""
     await run_in_threadpool(Base.metadata.create_all, engine)
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'user'"))
@@ -102,6 +105,7 @@ app.include_router(admin_router)
 
 @app.get("/health")
 def health(request: Request):
+    """Trả trạng thái backend và model đang được nạp."""
     return {
         "status": "ready",
         "environment": settings.environment,
@@ -111,6 +115,7 @@ def health(request: Request):
 
 
 def set_auth_cookie(response: Response, user: User) -> None:
+    """Gắn cookie JWT httponly vào response."""
     response.set_cookie(
         key=AUTH_COOKIE_NAME,
         value=create_access_token(user),
@@ -124,6 +129,7 @@ def set_auth_cookie(response: Response, user: User) -> None:
 
 @app.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register(credentials: Credentials, response: Response, session: Session = Depends(get_session)):
+    """Đăng ký tài khoản mới và đăng nhập luôn."""
     user = register_user(session, credentials)
     set_auth_cookie(response, user)
     return {"user": public_user(user)}
@@ -131,6 +137,7 @@ def register(credentials: Credentials, response: Response, session: Session = De
 
 @app.post("/auth/login")
 def login(credentials: Credentials, response: Response, session: Session = Depends(get_session)):
+    """Đăng nhập và đặt cookie phiên."""
     user = authenticate_user(session, credentials)
     set_auth_cookie(response, user)
     return {"user": public_user(user)}
@@ -138,16 +145,19 @@ def login(credentials: Credentials, response: Response, session: Session = Depen
 
 @app.get("/auth/me")
 def current_user(user: User = Depends(get_current_user)):
+    """Trả thông tin tài khoản đang đăng nhập."""
     return {"user": public_user(user)}
 
 
 @app.post("/auth/logout")
 def logout(response: Response):
+    """Xóa cookie phiên để đăng xuất."""
     response.delete_cookie(AUTH_COOKIE_NAME, httponly=True, secure=settings.auth_cookie_secure, samesite="lax", path="/")
     return {"message": "Đã đăng xuất."}
 
 
 async def predict_image(request: Request, user: User, *, kind: str, session_id: str | None = None, track: bool = False):
+    """Đọc ảnh từ request, chạy nhận diện và ghi lịch sử phiên."""
     content_length = request.headers.get("content-length")
     if content_length:
         try:
@@ -194,12 +204,10 @@ async def predict_image(request: Request, user: User, *, kind: str, session_id: 
 
 
 def detect(model: YOLO, image: Image.Image, tracker: BYTETracker | None = None) -> list[dict]:
-    """Box gốc của detector, kèm track_id khi có tracker.
-
-    Mọi box đều được trả để vẽ đúng vị trí vật thể trong frame. track_id chỉ dùng để
-    đếm mỗi vật thể một lần: box chưa được tracker xác nhận (mới xuất hiện ở frame đầu,
-    hoặc độ tin cậy dưới ngưỡng tracker) vẫn hiện nhưng track_id là None.
-    """
+    """Chạy model trên ảnh, trả danh sách box kèm nhóm rác và track_id."""
+    # Mọi box đều được trả để vẽ đúng vị trí vật thể trong frame. track_id chỉ dùng để
+    # đếm mỗi vật thể một lần: box chưa được tracker xác nhận (mới xuất hiện ở frame đầu,
+    # hoặc độ tin cậy dưới ngưỡng tracker) vẫn hiện nhưng track_id là None.
     prediction = model.predict(image, imgsz=1088, conf=settings.infer_conf, max_det=1000, device=settings.device, verbose=False)[0]
     boxes = prediction.boxes
     if boxes is None:
@@ -236,19 +244,23 @@ def detect(model: YOLO, image: Image.Image, tracker: BYTETracker | None = None) 
 # đếm được bao nhiêu video và bao nhiêu phút camera thay vì bao nhiêu frame.
 @app.post("/predict/image")
 async def predict_uploaded_image(request: Request, user: User = Depends(get_current_user)):
+    """Nhận diện một ảnh người dùng tải lên."""
     return await predict_image(request, user, kind="image")
 
 
 @app.post("/predict/video/frame")
 async def predict_video_frame(request: Request, session: UUID, user: User = Depends(get_current_user)):
+    """Nhận diện một frame video, có tracker để không đếm trùng vật thể."""
     return await predict_image(request, user, kind="video", session_id=str(session), track=True)
 
 
 @app.post("/predict/camera/frame")
 async def predict_camera_frame(request: Request, session: UUID, user: User = Depends(get_current_user)):
+    """Nhận diện một frame từ camera trực tiếp."""
     return await predict_image(request, user, kind="camera", session_id=str(session))
 
 
 @app.post("/predict", include_in_schema=False)
 async def predict_legacy(request: Request, user: User = Depends(get_current_user)):
+    """Endpoint /predict cũ, giữ để tương thích, xử lý như ảnh."""
     return await predict_image(request, user, kind="image")

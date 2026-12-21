@@ -25,12 +25,10 @@ MANIFEST_FIELDS = (
 
 
 def index_source(source, root):
-    """Bước 2: lập chỉ mục ảnh/nhãn theo cấu trúc của từng nguồn.
-
-    Giữ split gốc của YOLO; bỏ file phụ. Chuẩn hóa tên không phân
-    biệt hoa thường để ghép ảnh/TXT trong cùng nguồn/split/thư mục, báo lỗi nếu trùng.
-    Trả về gốc nguồn, hai chỉ mục ảnh/nhãn và số file bỏ qua; chưa đọc nội dung ảnh.
-    """
+    """Bước 2: lập chỉ mục ảnh/nhãn theo cấu trúc của từng nguồn."""
+    # Giữ split gốc của YOLO; bỏ file phụ. Chuẩn hóa tên không phân
+    # biệt hoa thường để ghép ảnh/TXT trong cùng nguồn/split/thư mục, báo lỗi nếu trùng.
+    # Trả về gốc nguồn, hai chỉ mục ảnh/nhãn và số file bỏ qua; chưa đọc nội dung ảnh.
     local = (root / source["local_root"]).resolve()
     images, labels, ignored = {}, {}, 0
     for path in sorted(local.rglob("*")):
@@ -64,11 +62,9 @@ def index_source(source, root):
 
 
 def read_label(path, source):
-    """Đọc nhãn YOLO box hoặc polygon, chuyển polygon thành box bao quanh.
-
-    Giữ nguyên nội dung TXT và số dòng để truy vết; dòng sai chỉ lưu trong nhãn
-    gốc/lỗi, không biến thành box hợp lệ. Không sửa tọa độ hay xác nhận ảnh nền.
-    """
+    """Đọc nhãn YOLO box hoặc polygon, chuyển polygon thành box bao quanh."""
+    # Giữ nguyên nội dung TXT và số dòng để truy vết; dòng sai chỉ lưu trong nhãn
+    # gốc/lỗi, không biến thành box hợp lệ. Không sửa tọa độ hay xác nhận ảnh nền.
     objects, errors = [], []
     if path is None:
         return "missing", None, objects, ["missing YOLO label"]
@@ -118,11 +114,9 @@ def inspect_label(path, source):
 
 
 def inspect_image(path):
-    """Kiểm tra file và giải mã đầy đủ ảnh bằng Pillow để phát hiện lỗi đọc.
-
-    Trả về kích thước gốc, chế độ màu, EXIF orientation, trạng thái và cảnh báo/lỗi.
-    Không xoay, resize hoặc ghi lại ảnh.
-    """
+    """Kiểm tra file và giải mã đầy đủ ảnh bằng Pillow để phát hiện lỗi đọc."""
+    # Trả về kích thước gốc, chế độ màu, EXIF orientation, trạng thái và cảnh báo/lỗi.
+    # Không xoay, resize hoặc ghi lại ảnh.
     metadata, errors, status = {}, [], "ok"
     try:
         with image_warnings.catch_warnings(record=True) as caught:
@@ -150,12 +144,10 @@ def inspect_inventory_entry(item):
 
 
 def run_inventory(config, warnings, *, project_root=PROJECT_ROOT):
-    """Điều phối bước 2 cho mọi nguồn: ghép nhãn, đọc ảnh và tổng hợp thống kê.
-
-    Tạo ID ổn định từ nguồn/đường dẫn; ghi cả ảnh lỗi, thiếu nhãn và nhãn mồ côi.
-    Xuất manifest.csv và inventory-summary.json trong artifacts, thay kết quả cũ
-    sau khi xử lý xong. Chưa làm sạch, dedup hoặc chia tập; giữ nguyên processed-data.
-    """
+    """Điều phối bước 2 cho mọi nguồn: ghép nhãn, đọc ảnh và tổng hợp thống kê."""
+    # Tạo ID ổn định từ nguồn/đường dẫn; ghi cả ảnh lỗi, thiếu nhãn và nhãn mồ côi.
+    # Xuất manifest.csv và inventory-summary.json trong artifacts, thay kết quả cũ
+    # sau khi xử lý xong. Chưa làm sạch, dedup hoặc chia tập; giữ nguyên processed-data.
     root = project_root.resolve()
     manifest = artifact_path(config, "manifest.csv", root)
     summary_path = artifact_path(config, "inventory-summary.json", root)

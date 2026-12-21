@@ -15,14 +15,12 @@ from src.preprocess.step6_export import run_export
 
 
 def main(argv=None):
-    """Nhận tham số CLI, kiểm tra cấu hình rồi chạy stage được chọn.
-
-    Mặc định chỉ kiểm tra cấu hình; --stage inventory chạy kiểm kê, --report ghi
-    thêm báo cáo bước 1; --stage remap chuẩn hóa lớp; --stage clean lọc lỗi/trùng.
-    --stage split chia ảnh sạch theo nhóm, giữ trạng thái duyệt nhãn hiện có.
-    --stage export xuất ảnh/nhãn YOLO và data.yaml sau khi kiểm tra dữ liệu.
-    Trả mã 0 khi hoàn tất, mã 2 khi lỗi cấu hình/đọc ghi file.
-    """
+    """Nhận tham số CLI, kiểm tra cấu hình rồi chạy stage được chọn."""
+    # Mặc định chỉ kiểm tra cấu hình; --stage inventory chạy kiểm kê, --report ghi
+    # thêm báo cáo bước 1; --stage remap chuẩn hóa lớp; --stage clean lọc lỗi/trùng.
+    # --stage split chia ảnh sạch theo nhóm, giữ trạng thái duyệt nhãn hiện có.
+    # --stage export xuất ảnh/nhãn YOLO và data.yaml sau khi kiểm tra dữ liệu.
+    # Trả mã 0 khi hoàn tất, mã 2 khi lỗi cấu hình/đọc ghi file.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="configs/dataset.yaml", help="YAML path relative to the project root")
     parser.add_argument("--report", action="store_true", help="Update artifacts/config-check.json")

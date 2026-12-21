@@ -83,10 +83,12 @@ class _LimitedReader:
     """Copy at most N bytes from a stream, raising on truncated PNG chunks."""
 
     def __init__(self, stream, remaining):
+        """Bọc stream và giới hạn số byte còn được đọc."""
         self.stream = stream
         self.remaining = remaining
 
     def read(self, size=-1):
+        """Đọc tối đa số byte còn lại, báo lỗi nếu chunk PNG bị cụt."""
         if self.remaining == 0:
             return b""
         size = self.remaining if size < 0 else min(size, self.remaining)
@@ -179,12 +181,10 @@ def load_export_rows(config, root):
 
 
 def run_export(config, warnings, *, project_root=PROJECT_ROOT):
-    """Xuất vào thư mục tạm, kiểm tra ảnh/TXT rồi công bố dataset cùng báo cáo.
-
-    Loại cả ảnh khi nhãn không hợp lệ; không cắt box, không duyệt nhãn tự động.
-    Ảnh thay đổi so với clean làm dừng xuất để chạy lại pipeline. Đầu ra đã có
-    dữ liệu được bảo vệ, không ghi đè hoặc trộn thêm file của lần chạy khác.
-    """
+    """Xuất vào thư mục tạm, kiểm tra ảnh/TXT rồi công bố dataset cùng báo cáo."""
+    # Loại cả ảnh khi nhãn không hợp lệ; không cắt box, không duyệt nhãn tự động.
+    # Ảnh thay đổi so với clean làm dừng xuất để chạy lại pipeline. Đầu ra đã có
+    # dữ liệu được bảo vệ, không ghi đè hoặc trộn thêm file của lần chạy khác.
     root = project_root.resolve()
     # Some valid source PNGs contain ICC profiles larger than Pillow's 1 MiB default.
     PngImagePlugin.MAX_TEXT_CHUNK = max(PngImagePlugin.MAX_TEXT_CHUNK, 16 * 1024 * 1024)

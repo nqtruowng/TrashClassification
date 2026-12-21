@@ -20,14 +20,17 @@ import {
 } from "./components.jsx";
 
 const PAGE_IDS = USER_PAGES.map(([id]) => id);
+// Đọc trang hiện tại từ hash URL, trả null nếu không hợp lệ.
 const pageFromHash = () => {
   const hash = window.location.hash.slice(1);
   return PAGE_IDS.includes(hash) ? hash : null;
 };
 
 // crypto.randomUUID chỉ có trên HTTPS/localhost; getRandomValues chạy được cả qua http LAN.
+// Sinh UUID v4 ngẫu nhiên làm mã phiên video/camera.
 const newSessionId = () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
 
+// Component gốc: quản lý đăng nhập, điều hướng và luồng nhận diện ảnh/video/camera.
 function App() {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -66,6 +69,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // Đồng bộ trang đang hiển thị khi hash URL thay đổi.
     const syncPage = () => { const next = pageFromHash(); if (next) setPage(next); };
     window.addEventListener("hashchange", syncPage);
     window.addEventListener("popstate", syncPage);
@@ -75,6 +79,7 @@ function App() {
     };
   }, []);
 
+  // Chuyển trang, cập nhật hash URL và cuộn lên đầu.
   function navigate(event, nextPage) {
     event?.preventDefault();
     const hash = `#${nextPage}`;
@@ -83,6 +88,7 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // Gọi API đăng xuất và xóa người dùng khỏi state.
   async function logout() {
     try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); }
     finally { setAuthUser(null); }
@@ -104,6 +110,7 @@ function App() {
     if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current;
   }, [streaming, mode]);
 
+  // Gửi ảnh lên backend và trả kết quả nhận diện.
   async function requestPrediction(image, endpoint = "/api/predict/image") {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -115,6 +122,7 @@ function App() {
     return data;
   }
 
+  // Cộng các vật thể vừa nhận diện vào thống kê phiên.
   function recordDetections(detections) {
     if (!detections.length) return;
     setCounts((current) => {
@@ -124,6 +132,7 @@ function App() {
     });
   }
 
+  // Chụp frame hiện tại của video, thu nhỏ và nén thành JPEG.
   async function captureFrame(video) {
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
     // Thu nhỏ về cạnh dài 1088px (đúng imgsz của model): frame nhẹ hơn nên bbox ít trễ hơn.
@@ -156,6 +165,7 @@ function App() {
     }
   }
 
+  // Nhận diện ảnh đã chọn, hiển thị kết quả và cập nhật thống kê.
   async function analyzeImage(image) {
     setError("");
     setLoading(true);
@@ -178,6 +188,7 @@ function App() {
     }
   }
 
+  // Tắt camera và dừng vòng lặp nhận diện.
   function stopCamera() {
     if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
     liveTimerRef.current = null;
@@ -186,6 +197,7 @@ function App() {
     setStreaming(false);
   }
 
+  // Bật/tắt camera và nhận diện định kỳ khi camera đang bật.
   async function toggleCamera() {
     if (streamRef.current) {
       stopCamera();
@@ -205,6 +217,7 @@ function App() {
       setCameraError("");
       setStreaming(true);
 
+      // Nhận diện frame camera kế tiếp rồi hẹn lượt sau.
       const recognizeNextFrame = async () => {
         if (streamRef.current !== stream) return;
         await detectFrame(videoRef.current, `/api/predict/camera/frame?session=${sessionRef.current}`);
@@ -216,6 +229,7 @@ function App() {
     }
   }
 
+  // Nhận ảnh người dùng chọn và hiển thị bản xem trước.
   function selectFile(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -229,6 +243,7 @@ function App() {
     event.target.value = "";
   }
 
+  // Nhận video người dùng chọn và mở phiên nhận diện mới.
   function selectVideo(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -244,6 +259,7 @@ function App() {
     event.target.value = "";
   }
 
+  // Đổi chế độ nhận diện, dừng camera/video và xóa kết quả cũ.
   function changeMode(nextMode) {
     if (nextMode === mode) return;
     if (streamRef.current && nextMode !== "live") stopCamera();
@@ -257,12 +273,14 @@ function App() {
 
   // ponytail: nhận diện tuần tự theo tốc độ model (không bám framerate video);
   // giảm 150ms hoặc chuyển sang WebSocket nếu cần bbox mượt hơn.
+  // Bắt đầu nhận diện liên tục các frame khi video đang phát.
   function startVideoDetection() {
     if (liveTimerRef.current) return;
     if (videoRef.current?.currentTime === 0) {
       seenTracksRef.current.clear();
       sessionRef.current = newSessionId();
     }
+    // Nhận diện frame video hiện tại rồi hẹn lượt sau nếu video còn phát.
     const tick = async () => {
       const video = videoRef.current;
       if (!video || video.paused || video.ended) { stopVideoDetection(); return; }
@@ -276,12 +294,14 @@ function App() {
     liveTimerRef.current = window.setTimeout(tick, 0);
   }
 
+  // Dừng vòng lặp nhận diện video.
   function stopVideoDetection() {
     if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current);
     liveTimerRef.current = null;
     setStreaming(false);
   }
 
+  // Xử lý nút chính: phân tích ảnh hoặc phát/tạm dừng video.
   function analyze() {
     if (mode === "image") return selectedFile ? analyzeImage(selectedFile) : undefined;
     if (mode === "video") {
